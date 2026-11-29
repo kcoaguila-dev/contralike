@@ -254,8 +254,42 @@ let last = performance.now();
 let acc = 0;
 let endShown = false;
 
+const padDebugEl = document.getElementById('padDebug') as HTMLElement | null;
+
+function updatePadDebug(): void {
+  if (!padDebugEl || pauseEl.classList.contains('hidden')) return;
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) as Gamepad[] : [];
+  if (pads.length === 0) {
+    padDebugEl.textContent = 'No gamepad detected — press any button on the pad.';
+    return;
+  }
+  padDebugEl.textContent = pads.map((p) => {
+    const pressed: number[] = [];
+    p.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.4) pressed.push(i); });
+    return `PAD ${p.index + 1}: ${p.id.slice(0, 30)} · mapping: ${p.mapping || 'none'} · buttons: ${pressed.length ? pressed.join(',') : '—'} · stick: ${(p.axes[0] ?? 0).toFixed(1)},${(p.axes[1] ?? 0).toFixed(1)}`;
+  }).join('\n');
+}
+
+// Fit-to-screen: scale the whole app column to the viewport with a
+// small safety margin (TV overscan included), so the header, HUD and
+// canvas are never clipped on any display.
+function fitApp(): void {
+  const app = document.getElementById('app');
+  if (!app) return;
+  app.style.transform = 'scale(1)';
+  const w = app.offsetWidth || 960;
+  const h = app.offsetHeight || 720;
+  const s = Math.min(1, (window.innerWidth * 0.97) / w, (window.innerHeight * 0.97) / h);
+  app.style.transform = `scale(${s})`;
+}
+window.addEventListener('resize', fitApp);
+window.setInterval(fitApp, 1000);
+if (document.fonts?.ready) void document.fonts.ready.then(fitApp);
+fitApp();
+
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  updatePadDebug();
   let elapsed = now - last;
   last = now;
   if (elapsed > MAX_FRAME_SPIKE_MS) elapsed = MAX_FRAME_SPIKE_MS;

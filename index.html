@@ -10,7 +10,8 @@
 <style>
   :root { color-scheme: dark; --px-font: 'Press Start 2P', ui-monospace, monospace; --mono-font: 'VT323', ui-monospace, monospace; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #0e1013; color: #f5f7fa; font-family: var(--mono-font); font-size: 18px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+  body { margin: 0; background: #0e1013; color: #f5f7fa; font-family: var(--mono-font); font-size: 18px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; overflow-x: hidden; }
+  #app { display: flex; flex-direction: column; align-items: center; transform-origin: top center; }
   header { width: 960px; max-width: 96vw; display: flex; justify-content: space-between; align-items: center; padding: 14px 4px 8px; gap: 12px; }
   h1 { font-family: var(--px-font); font-size: 18px; letter-spacing: .08em; margin: 0; text-shadow: 2px 2px 0 #05070a; }
   h1 span { color: #ff4d2e; }
@@ -95,6 +96,7 @@
 </style>
 </head>
 <body>
+<div id="app">
 <header>
   <h1>CONTRA<span>LIKE</span></h1>
   <div class="hdr-right">
@@ -147,6 +149,10 @@
         </div>
       </div>
     </div>
+    <div class="menu-box" style="margin-top:10px;width:100%;max-width:760px">
+      <h3>GAMEPAD (LIVE) — PRESS A BUTTON, SEE ITS NUMBER</h3>
+      <div id="padDebug" style="white-space:pre-line;font-size:16px;line-height:1.45">No gamepad detected — press any button on the pad.</div>
+    </div>
     <div class="btn-row">
       <button id="resumeBtn">RESUME</button>
       <button id="restartCpBtn" class="alt">RESTART CHECKPOINT</button>
@@ -170,6 +176,7 @@
 <footer>
   Fixed 60 Hz deterministic sim · 1–4P local co-op with mid-battle revives &amp; drop-pod catch-up · 6 handcrafted biomes · Esc for Pause / Audio / P1 &amp; P2 Key Remap.
 </footer>
+</div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

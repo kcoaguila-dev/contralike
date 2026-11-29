@@ -68,14 +68,39 @@ export class InputManager {
 
   get p2Joined(): boolean { return (this.joinedMask & 2) !== 0; }
 
-  /** Connected pads in order, with empty/phantom slots removed. On
-   *  Android a device can enumerate a virtual pad at index 0; assigning
-   *  players to raw indices would hand P1 a ghost and the real pad to P2. */
-  private connectedPads(): Gamepad[] {
+  private padSlots = new Map<number, number>(); // Gamepad.index -> player slot
+
+  private static padHasActivity(pad: Gamepad): boolean {
+    for (let i = 0; i < pad.buttons.length; i++) if (padButton(pad, i)) return true;
+    for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i] ?? 0) > 0.4) return true;
+    return false;
+  }
+
+  /** Player slots are claimed by ACTIVITY, not enumeration order: the
+   *  first pad to show any input takes the lowest free slot. Phantom or
+   *  virtual pads (an Android quirk) never show input, so they can no
+   *  longer steal P1 while the real pad silently drives nobody. */
+  private connectedPads(): (Gamepad | undefined)[] {
     const raw = navigator.getGamepads ? navigator.getGamepads() : [];
-    const out: Gamepad[] = [];
-    for (const p of raw) if (p) out.push(p);
-    return out;
+    const connected: Gamepad[] = [];
+    for (const p of raw) if (p) connected.push(p);
+    for (const gi of [...this.padSlots.keys()]) {
+      if (!connected.some((p) => p.index === gi)) this.padSlots.delete(gi);
+    }
+    for (const pad of connected) {
+      if (this.padSlots.has(pad.index)) continue;
+      if (!InputManager.padHasActivity(pad)) continue;
+      const used = new Set(this.padSlots.values());
+      let slot = 0;
+      while (slot < 4 && used.has(slot)) slot++;
+      if (slot < 4) this.padSlots.set(pad.index, slot);
+    }
+    const bySlot: (Gamepad | undefined)[] = [undefined, undefined, undefined, undefined];
+    for (const pad of connected) {
+      const s = this.padSlots.get(pad.index);
+      if (s !== undefined) bySlot[s] = pad;
+    }
+    return bySlot;
   }
 
   get desiredPlayerCount(): PlayerCount {

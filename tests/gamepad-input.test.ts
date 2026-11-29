@@ -74,3 +74,13 @@ describe('gamepad input robustness', () => {
     expect(p1?.moveX).toBe(0);
   });
 });
+
+describe('activity-based pad claiming', () => {
+  it('an idle non-null pad cannot steal P1 from the pad actually being used', () => {
+    const idle = fakePad({ index: 0 }); // connected, but never any input
+    const active = fakePad({ index: 1, buttons: { 0: { pressed: true } }, axes: [0, 0, 0, 0] });
+    const im = managerWithPads([idle, active]);
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.jumpPressed).toBe(true); // the ACTIVE pad claimed slot 0
+  });
+});
