@@ -118,20 +118,58 @@ export class Renderer {
   }
 
   /** Consume one tick of sim events for visual effects (hit flashes, muzzles). */
-  handleEvents(events: SimEvent[], state: WorldState): void {
+  handleEvents(events: SimEvent[]): void {
     for (const ev of events) {
       if (ev.type === 'HIT_CONFIRMED') {
-        // Event carries a position, not an enemy id: flash the nearest enemy.
-        let best: number | null = null;
-        let bestD = 20;
-        for (const e of state.enemies) {
-          const d = Math.hypot(e.pos.x + e.w / 2 - ev.x, e.pos.y + e.h / 2 - ev.y);
-          if (d < bestD) { bestD = d; best = e.id; }
-        }
-        if (best !== null) this.flashes.set(best, 2);
+        this.flashes.set(ev.enemyId, 2);
       } else if (ev.type === 'WEAPON_FIRE') {
         if (ev.weapon !== 'enemy') this.muzzles.push({ playerId: ev.playerId, ticks: 3 });
       }
+    }
+  }
+
+  /** Per-tick (60 Hz) VFX updates: hit-flash and muzzle timers, dash
+   * ghost spawning/fading, particle physics. Called once per sim tick
+   * from main.ts so effect timing is identical on 60/120/144 Hz
+   * monitors; draw() only renders current state. */
+  stepFx(state: WorldState): void {
+    for (const [id, frames] of this.flashes) {
+      if (frames <= 1) this.flashes.delete(id); else this.flashes.set(id, frames - 1);
+    }
+    this.muzzles = this.muzzles.filter((m) => --m.ticks > 0);
+    // Dash afterimages: snapshot a ghost every 2 ticks while dashing.
+    for (const p of state.players) {
+      if (p.locomotion.kind !== 'dash' || !p.alive) continue;
+      const timer = (this.ghostTimer.get(p.id) ?? 0) + 1;
+      this.ghostTimer.set(p.id, timer);
+      if (timer % 2 === 0) {
+        this.playerSprite(p.id); // ensure the ghost pool exists
+        const g = (this.ghostPools.get(p.id) ?? []).find((gh) => gh.life <= 0);
+        if (g) {
+          g.life = 12;
+          g.sprite.position.set(Math.round(p.pos.x + 16), Math.round(p.pos.y + 48));
+          g.sprite.scale.set(p.facing, 1);
+          g.sprite.rotation = 0;
+          g.sprite.visible = true;
+        }
+      }
+    }
+    for (const ghosts of this.ghostPools.values()) {
+      for (const g of ghosts) {
+        if (g.life <= 0) continue;
+        g.life--;
+        g.sprite.alpha = (g.life / 12) * 0.35;
+        if (g.life <= 0) g.sprite.visible = false;
+      }
+    }
+    for (const pt of this.particles) {
+      if (pt.life <= 0) continue;
+      pt.life--;
+      pt.g.position.x += pt.vx;
+      pt.g.position.y += pt.vy;
+      pt.vy += 0.18;
+      pt.g.alpha = Math.max(0, pt.life / pt.maxLife);
+      if (pt.life <= 0) pt.g.visible = false;
     }
   }
 
@@ -247,8 +285,10 @@ export class Renderer {
         // Segmented screen-space boss bar (hudG on the stage, matching
         // bossLabel), visible ONLY while the boss is inside the camera.
         const onCamera = x + e.w > camX && x < camX + state.camera.w;
-        this.bossLabel.visible = onCamera;
         if (onCamera) {
+          // Only ever turn the label ON here: an off-camera boss later in
+          // the array must not hide an on-camera miniboss's label.
+          this.bossLabel.visible = true;
           const w = 320;
           const frac = Math.max(0, e.hp / e.maxHp);
           this.hudG.rect(318, 24, w + 4, 13).fill(0x0e1013);
@@ -266,9 +306,6 @@ export class Renderer {
       }
     }
     for (let i = poolIdx; i < this.enemyPool.length; i++) this.enemyPool[i]!.visible = false;
-    for (const [id, frames] of this.flashes) {
-      if (frames <= 1) this.flashes.delete(id); else this.flashes.set(id, frames - 1);
-    }
 
     // T3 — player sprites with procedural juice.
     for (const p of state.players) {
@@ -301,22 +338,6 @@ export class Renderer {
         s.tint = downed ? 0x8a94a3 : 0xffffff;
         s.alpha = blink ? 0.35 : 1;
         s.filters = null;
-        // Dash afterimages: snapshot a ghost every 2 ticks while dashing.
-        if (p.locomotion.kind === 'dash') {
-          const timer = (this.ghostTimer.get(p.id) ?? 0) + 1;
-          this.ghostTimer.set(p.id, timer);
-          if (timer % 2 === 0) {
-            const ghosts = this.ghostPools.get(p.id) ?? [];
-            const g = ghosts.find((gh) => gh.life <= 0);
-            if (g) {
-              g.life = 12;
-              g.sprite.position.set(feetX, feetY);
-              g.sprite.scale.set(p.facing, scaleY);
-              g.sprite.rotation = rotation;
-              g.sprite.visible = true;
-            }
-          }
-        }
       } else {
         // Greybox fallback body.
         const col = downed ? 0x6b7280 : p.id === 0 ? 0x22d3ee : 0xff8a3c;
@@ -337,16 +358,6 @@ export class Renderer {
       }
       void playerHurtbox;
     }
-    // Ghost fade-out.
-    for (const ghosts of this.ghostPools.values()) {
-      for (const g of ghosts) {
-        if (g.life <= 0) continue;
-        g.life--;
-        g.sprite.alpha = (g.life / 12) * 0.35;
-        if (g.life <= 0) g.sprite.visible = false;
-      }
-    }
-
     // T4 — projectiles: high luminance + dark outline.
     this.projG.clear();
     for (const pr of state.projectiles) {
@@ -371,22 +382,10 @@ export class Renderer {
       this.fxG.circle(gx, gy, 5).fill({ color: 0xfff3a6, alpha: 0.9 });
       this.fxG.circle(gx, gy, 2.4).fill(0xffffff);
     }
-    this.muzzles = this.muzzles.filter((m) => --m.ticks > 0);
     for (let i = 0; i < 44; i++) {
       const rx = camX + ((i * 173 + state.tick * 7) % 1000);
       const ry = ((i * 89 + state.tick * 17) % 580) - 20;
       this.fxG.moveTo(rx, ry).lineTo(rx - 3, ry + 11).stroke({ color: 0x9fd8e8, width: 1, alpha: 0.26 });
-    }
-
-    // Particles.
-    for (const pt of this.particles) {
-      if (pt.life <= 0) continue;
-      pt.life--;
-      pt.g.position.x += pt.vx;
-      pt.g.position.y += pt.vy;
-      pt.vy += 0.18;
-      pt.g.alpha = Math.max(0, pt.life / pt.maxLife);
-      if (pt.life <= 0) pt.g.visible = false;
     }
   }
 }

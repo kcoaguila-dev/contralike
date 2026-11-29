@@ -116,7 +116,8 @@ function frame(now: number): void {
       }
       step(world, inputs);
       // Consume the per-tick event queue: audio + particles + banner.
-      renderer.handleEvents(world.events, world);
+      renderer.handleEvents(world.events);
+      renderer.stepFx(world); // VFX timers run on the 60 Hz tick, not rAF
       for (const ev of world.events) {
         if (ev.type === 'HIT_CONFIRMED' && ev.killed) renderer.burst(ev.x, ev.y, 0xff4d2e, 8);
         if (ev.type === 'PARRY_DEFLECT') renderer.burst(ev.x, ev.y, 0x67e8f9, 6);

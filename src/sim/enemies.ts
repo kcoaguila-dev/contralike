@@ -136,7 +136,7 @@ export function damageEnemy(world: WorldState, e: EnemyState, damage: number, pi
   // Armored enemies take reduced damage from non-piercing, non-deflected hits.
   const dealt = e.armored && !piercingWeapon ? Math.max(1, damage - 1) : damage;
   e.hp -= dealt;
-  world.events.push({ type: 'HIT_CONFIRMED', x: e.pos.x + e.w / 2, y: e.pos.y + e.h / 2, damage: dealt, killed: e.hp <= 0 });
+  world.events.push({ type: 'HIT_CONFIRMED', enemyId: e.id, x: e.pos.x + e.w / 2, y: e.pos.y + e.h / 2, damage: dealt, killed: e.hp <= 0 });
   if (e.hp <= 0) {
     e.alive = false;
     world.score += e.kind === 'boss' ? 5000 : e.kind === 'miniboss' ? 1500 : 100;

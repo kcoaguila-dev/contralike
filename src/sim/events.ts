@@ -1,7 +1,7 @@
 // One-way event bus (rule 3): sim emits, render/audio consume.
 // Events are plain data, queued per tick on WorldState.events.
 export type SimEvent =
-  | { type: 'HIT_CONFIRMED'; x: number; y: number; damage: number; killed: boolean }
+  | { type: 'HIT_CONFIRMED'; enemyId: number; x: number; y: number; damage: number; killed: boolean }
   | { type: 'PLAYER_HIT'; playerId: number; hpLeft: number }
   | { type: 'PLAYER_DOWNED'; playerId: number }
   | { type: 'PLAYER_REVIVED'; playerId: number; byId: number }
