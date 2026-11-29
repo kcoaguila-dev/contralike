@@ -157,6 +157,7 @@ async function boot(): Promise<void> {
     world: () => world,
     stepTicks: (n: number) => { for (let i = 0; i < n; i++) step(world, []); },
   };
+  hud(); // paint the panels once so the page is complete behind the title
   requestAnimationFrame(frame);
 }
 

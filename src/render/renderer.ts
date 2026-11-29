@@ -188,8 +188,9 @@ export class Renderer {
       this.bgG.moveTo(gx, 69).lineTo(gx + 40, 92).stroke({ color: 0x1b2434, width: 4 });
       this.bgG.moveTo(gx + 40, 92).lineTo(gx + 80, 69).stroke({ color: 0x1b2434, width: 4 });
     }
-    // Crimson dockyard accent stripe (stage signature color).
-    this.bgG.rect(camX - 20, 452, 1000, 4).fill(0x5c2320);
+    // (The Gate 1 crimson accent stripe at y=452 was removed for Gate 2:
+    // with real sprites it read as a red line cutting through characters
+    // at waist height — the live playtest flagged it.)
 
     // T2 — platforms: metallic body, bright cyan-lit top edge (solid uses
     // the pale cyan, one-way catwalks the saturated cyan from the target).
