@@ -58,6 +58,7 @@ export class Renderer {
   draw(state: WorldState, alpha: number): void {
     if (!this.ready) return;
     const camX = state.camera.x;
+    this.bossLabel.visible = false; // re-enabled below only while a boss is on camera
     const shake = state.shakeTicks > 0 ? (Math.random() - 0.5) * 5 : 0;
     const shakeY = state.shakeTicks > 0 ? (Math.random() - 0.5) * 4 : 0;
     this.world.position.set(-camX + shake, shakeY);
@@ -115,7 +116,13 @@ export class Renderer {
         const w = 320;
         this.entG.rect(320, 26, w, 9).fill(0x1f2937);
         this.entG.rect(320, 26, w * Math.max(0, e.hp / e.maxHp), 9).fill(0xff4d2e);
-        this.bossLabel.text = `${e.kind === 'boss' ? 'DOCKYARD LEVIATHAN' : 'HARBOUR GUARDIAN'} — PHASE ${e.phase}`;
+        // Screen-space boss name only while the boss is actually on camera —
+        // the playtest caught it showing at spawn, 3,000px from the arena.
+        const onCamera = x + e.w > camX && x < camX + state.camera.w;
+        this.bossLabel.visible = onCamera;
+        if (onCamera) {
+          this.bossLabel.text = `${e.kind === 'boss' ? 'DOCKYARD LEVIATHAN' : 'HARBOUR GUARDIAN'} — PHASE ${e.phase}`;
+        }
       }
     }
     for (const p of state.players) {
