@@ -13,6 +13,8 @@ interface Particle { g: Graphics; vx: number; vy: number; life: number; maxLife:
 interface Ghost { sprite: Sprite; life: number }
 interface Muzzle { playerId: number; ticks: number }
 interface ExplosionRing { x: number; y: number; r: number; maxR: number; color: number; ticks: number; maxTicks: number }
+interface DustPuff { x: number; y: number; vx: number; vy: number; r: number; ticks: number; maxTicks: number }
+interface PlayerRenderFx { prevFacing: number; flipStartTick: number; dist: number; lastX: number; lean: number }
 interface DeathAnim {
   sprite: Sprite;
   frames: Texture[];
@@ -63,6 +65,8 @@ export class Renderer {
   private hudG = new Graphics();
   private particles: Particle[] = [];
   private rings: ExplosionRing[] = [];
+  private dusts: DustPuff[] = [];
+  private playerFx = new Map<number, PlayerRenderFx>();
   private bossLabel = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 13, fill: 0xff8a75 } });
   private ready = false;
 
@@ -267,6 +271,13 @@ export class Renderer {
       rg.ticks--;
       rg.r = rg.maxR * (1 - rg.ticks / rg.maxTicks);
       return rg.ticks > 0;
+    });
+    this.dusts = this.dusts.filter((d) => {
+      d.ticks--;
+      d.x += d.vx; d.y += d.vy;
+      d.vx *= 0.92; d.vy = d.vy * 0.92 - 0.008;
+      d.r += 0.14;
+      return d.ticks > 0;
     });
     for (const p of state.players) {
       if (!p.alive || p.locomotion.kind !== 'dash') continue;
@@ -572,8 +583,38 @@ export class Renderer {
         const feetY = Math.round(y + 48);
         let scaleY = 1;
         let rotation = 0;
+        // Turn feel (renderer-only, per run-and-gun craft research):
+        // run phase is DISTANCE-driven so it never jumps on a flip and
+        // stops dead against walls; a facing change plays a 3-tick
+        // squash, a brief back-lean, and a skid-dust burst sprayed in
+        // the OLD travel direction.
+        let fx = this.playerFx.get(p.id);
+        if (!fx) { fx = { prevFacing: p.facing, flipStartTick: -99, dist: 0, lastX: x, lean: 0 }; this.playerFx.set(p.id, fx); }
+        fx.dist += Math.abs(x - fx.lastX);
+        fx.lastX = x;
+        if (p.facing !== fx.prevFacing) {
+          const oldFacing = fx.prevFacing;
+          fx.prevFacing = p.facing;
+          fx.flipStartTick = state.tick;
+          if (p.locomotion.kind === 'run') {
+            for (let i = 0; i < 5; i++) {
+              this.dusts.push({
+                x: feetX - oldFacing * 6, y: feetY - 2 - Math.random() * 3,
+                vx: oldFacing * (0.5 + Math.random() * 1.1), vy: -(0.25 + Math.random() * 0.65),
+                r: 1.6 + Math.random() * 1.8, ticks: 12 + Math.floor(Math.random() * 7), maxTicks: 18,
+              });
+            }
+          }
+        }
+        const flipAge = state.tick - fx.flipStartTick;
+        let squashX = 1; let squashY = 1;
+        if (flipAge === 0) { squashX = 0.62; squashY = 1.12; }
+        else if (flipAge === 1) { squashX = 0.85; squashY = 1.05; }
+        else if (flipAge === 2) { squashX = 1.04; squashY = 0.98; }
+        const leanTarget = downed ? 0 : (p.vel.x / 2.7) * 0.055 + (flipAge < 4 ? -p.facing * 0.075 * (1 - flipAge / 4) : 0);
+        fx.lean += (leanTarget - fx.lean) * 0.4;
         if (p.locomotion.kind === 'run' && runStrip) {
-          s.texture = runStrip[Math.floor(state.tick / 5) % runStrip.length]!;
+          s.texture = runStrip[Math.floor(fx.dist / 13) % runStrip.length]!;
         } else if (p.locomotion.kind === 'jump' && jumpStrip) {
           s.texture = jumpStrip[p.locomotion.rising ? 0 : Math.min(1, jumpStrip.length - 1)]!;
         } else if (baseTex) {
@@ -581,8 +622,9 @@ export class Renderer {
           if (p.locomotion.kind === 'crouch') scaleY = 0.72;
         }
         if (downed) { rotation = 0.45 * p.facing; scaleY = 0.85; }
+        else rotation = fx.lean;
         s.position.set(feetX, feetY);
-        s.scale.set(p.facing, scaleY);
+        s.scale.set(p.facing * squashX, scaleY * squashY);
         s.rotation = rotation;
         s.tint = downed ? 0x8a94a3 : pTint;
         s.alpha = blink ? 0.35 : 1;
@@ -620,6 +662,10 @@ export class Renderer {
 
     // FX — muzzle flashes, shockwave explosion rings, and biome weather.
     this.fxG.clear();
+    for (const d of this.dusts) {
+      const a = 0.34 * Math.max(0, d.ticks / d.maxTicks);
+      this.fxG.circle(d.x, d.y, d.r).fill({ color: 0xcfc4a5, alpha: a });
+    }
     for (const rg of this.rings) {
       const a = Math.max(0, rg.ticks / rg.maxTicks);
       this.fxG.circle(rg.x, rg.y, rg.r).stroke({ color: rg.color, width: 2.5, alpha: a });
