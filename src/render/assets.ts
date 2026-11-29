@@ -6,7 +6,7 @@ import type { EnemyKind } from '../sim/types';
 
 TextureStyle.defaultOptions.scaleMode = 'nearest';
 
-export type SpriteName = 'p1' | 'p2' | EnemyKind;
+export type SpriteName = 'p1' | 'p2' | EnemyKind | 'boss_2' | 'boss_3' | 'boss_4' | 'boss_5' | 'boss_6';
 export type StripName = 'p1_run' | 'p2_run' | 'p1_jump' | 'p2_jump';
 
 export interface SpriteSet {
@@ -23,6 +23,11 @@ const FILES: Record<SpriteName, string> = {
   sniper: 'sniper.png',
   miniboss: 'miniboss.png',
   boss: 'boss.png',
+  boss_2: 'boss_2.png',
+  boss_3: 'boss_3.png',
+  boss_4: 'boss_4.png',
+  boss_5: 'boss_5.png',
+  boss_6: 'boss_6.png',
 };
 
 const STRIPS: Record<StripName, { file: string; frameW: number; frameH: number }> = {

@@ -261,7 +261,8 @@ export class Renderer {
     for (const e of state.enemies) {
       const x = e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha;
       const y = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha;
-      const t = this.tex(e.kind);
+      const bossKey = e.kind === 'boss' && state.stageId >= 2 ? (`boss_${state.stageId}` as SpriteName) : e.kind;
+      const t = this.tex(bossKey) ?? this.tex(e.kind);
       if (t && e.alive && poolIdx < this.enemyPool.length) {
         const s = this.enemyPool[poolIdx++]!;
         s.texture = t;
