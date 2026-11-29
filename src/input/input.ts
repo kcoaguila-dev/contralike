@@ -34,6 +34,34 @@ export function saveBindings(b: { p1: Bindings; p2: Bindings }): void {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(b)); } catch { /* private mode */ }
 }
 
+/** Gamepad button assignments (logical/standard-layout indices, shared
+ *  by all pads). Fully remappable from the pause menu. */
+export interface PadBindings { jump: number; fire: number; dash: number; deflect: number; aimLock: number; swap: number }
+
+export const DEFAULT_PAD_BINDINGS: PadBindings = { jump: 0, fire: 2, dash: 1, deflect: 3, aimLock: 4, swap: 5 };
+
+const PAD_STORAGE_KEY = 'contralike-pad-bindings-v1';
+
+export function loadPadBindings(): PadBindings {
+  try {
+    const raw = localStorage.getItem(PAD_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PadBindings>;
+      const out = { ...DEFAULT_PAD_BINDINGS };
+      for (const k of Object.keys(out) as (keyof PadBindings)[]) {
+        const v = parsed[k];
+        if (typeof v === 'number' && v >= 0 && v <= 17) out[k] = Math.floor(v);
+      }
+      return out;
+    }
+  } catch { /* fall through to defaults */ }
+  return { ...DEFAULT_PAD_BINDINGS };
+}
+
+export function savePadBindings(b: PadBindings): void {
+  try { localStorage.setItem(PAD_STORAGE_KEY, JSON.stringify(b)); } catch { /* private mode */ }
+}
+
 /** Defensive button read: some Android/WebView pads report the analog
  *  value without ever setting `pressed`. Either signal counts. */
 const SONY_RAW_BUTTON_MAP = [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 12, 13];
@@ -153,6 +181,36 @@ export class InputManager {
     this.captureCb = null;
   }
 
+  padBindings: PadBindings = loadPadBindings();
+  private padCaptureCb: ((index: number) => void) | null = null;
+
+  captureNextPadButton(cb: (index: number) => void): void {
+    this.padCaptureCb = cb;
+  }
+
+  cancelPadCapture(): void {
+    this.padCaptureCb = null;
+  }
+
+  /** While a pad-binding capture is armed (pause menu), watch every
+   *  real controller for the next button press and report its logical
+   *  index. Called once per frame from the main loop. */
+  servicePadCapture(): void {
+    if (!this.padCaptureCb) return;
+    const raw = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const pad of raw) {
+      if (!pad || !InputManager.isRealGamepad(pad)) continue;
+      for (let i = 0; i < Math.min(18, pad.buttons.length); i++) {
+        if (padButton(pad, i)) {
+          const cb = this.padCaptureCb;
+          this.padCaptureCb = null;
+          cb(i);
+          return;
+        }
+      }
+    }
+  }
+
   pollGamepadPause(): boolean {
     const pads = this.connectedPads();
     for (let i = 0; i < 4; i++) {
@@ -215,14 +273,16 @@ export class InputManager {
         if (hs === -7 || hs === -5 || hs === 7) my = -1;
         if (hs === -1 || hs === 1 || hs === 3) my = 1;
       }
-      const jumpNow = padButton(pad, 0);
+      const pb = this.padBindings;
+      const jumpNow = padButton(pad, pb.jump);
       input.jumpHeld = input.jumpHeld || jumpNow;
       input.jumpPressed = input.jumpPressed || this.padEdge(padIndex, 'jump', jumpNow);
-      input.fireHeld = input.fireHeld || padButton(pad, 7) || padButton(pad, 2);
-      input.dashPressed = input.dashPressed || this.padEdge(padIndex, 'dash', padButton(pad, 1));
-      input.deflectPressed = input.deflectPressed || this.padEdge(padIndex, 'deflect', padButton(pad, 3));
-      input.swapPressed = input.swapPressed || this.padEdge(padIndex, 'swap', padButton(pad, 5));
-      input.aimLockHeld = input.aimLockHeld || padButton(pad, 4);
+      // R2 (7) always works as a secondary fire unless fire IS R2.
+      input.fireHeld = input.fireHeld || padButton(pad, pb.fire) || (pb.fire !== 7 && padButton(pad, 7));
+      input.dashPressed = input.dashPressed || this.padEdge(padIndex, 'dash', padButton(pad, pb.dash));
+      input.deflectPressed = input.deflectPressed || this.padEdge(padIndex, 'deflect', padButton(pad, pb.deflect));
+      input.swapPressed = input.swapPressed || this.padEdge(padIndex, 'swap', padButton(pad, pb.swap));
+      input.aimLockHeld = input.aimLockHeld || padButton(pad, pb.aimLock);
     }
     input.moveX = (mx === 0 ? 0 : mx > 0 ? 1 : -1) as -1 | 0 | 1;
     input.moveY = (my === 0 ? 0 : my > 0 ? 1 : -1) as -1 | 0 | 1;

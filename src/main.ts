@@ -6,7 +6,7 @@ import { createPlayer } from './sim/player';
 import { STAGES, getStage } from './data/stages';
 import { TUNING } from './data/tuning';
 import type { DifficultyMode, PlayerCount, WorldState } from './sim/types';
-import { InputManager, P1_BINDINGS, P2_BINDINGS, loadBindings, saveBindings, type Bindings } from './input/input';
+import { InputManager, P1_BINDINGS, P2_BINDINGS, loadBindings, saveBindings, loadPadBindings, savePadBindings, DEFAULT_PAD_BINDINGS, padButton, type Bindings, type PadBindings } from './input/input';
 import { Renderer } from './render/renderer';
 import { loadSprites } from './render/assets';
 import { SynthAudio } from './audio/synth';
@@ -31,6 +31,8 @@ const audio = new SynthAudio();
 const bgm = new BgmPlayer(audio);
 const input = new InputManager();
 let bindings = loadBindings();
+let padBindings: PadBindings = loadPadBindings();
+input.padBindings = padBindings;
 
 const hudEl = document.getElementById('hud') as HTMLElement;
 const bannerEl = document.getElementById('banner') as HTMLElement;
@@ -117,15 +119,109 @@ function renderBindGrid(): void {
   }
 }
 
+const PAD_BIND_LABELS: [keyof PadBindings, string][] = [
+  ['jump', 'JUMP'], ['fire', 'FIRE'], ['dash', 'DASH'],
+  ['deflect', 'DEFLECT'], ['aimLock', 'AIM LOCK'], ['swap', 'SWAP WEAPON'],
+];
+const PAD_BUTTON_NAMES: Record<number, string> = {
+  0: '✕ / A', 1: '○ / B', 2: '□ / X', 3: '△ / Y', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2',
+  8: 'SHARE', 9: 'OPTIONS', 10: 'L3', 11: 'R3', 12: 'D-PAD ↑', 13: 'D-PAD ↓', 14: 'D-PAD ←', 15: 'D-PAD →', 16: 'PS', 17: 'TOUCHPAD',
+};
+let padCaptureActive = false;
+const padBindGrid = document.getElementById('padBindGrid') as HTMLElement | null;
+
+function renderPadBindGrid(): void {
+  if (!padBindGrid) return;
+  padBindGrid.innerHTML = '';
+  for (const [key, label] of PAD_BIND_LABELS) {
+    const btn = document.createElement('button');
+    btn.className = 'bind-btn';
+    const idx = padBindings[key];
+    btn.innerHTML = `<span>${label}</span><b>${PAD_BUTTON_NAMES[idx] ?? 'BTN'} ${idx}</b>`;
+    btn.addEventListener('click', () => {
+      btn.classList.add('listening');
+      btn.innerHTML = `<span>${label}</span><b>PRESS PAD BUTTON…</b>`;
+      padCaptureActive = true;
+      input.captureNextPadButton((pressed) => {
+        padCaptureActive = false;
+        padBindings = { ...padBindings, [key]: pressed };
+        input.padBindings = padBindings;
+        savePadBindings(padBindings);
+        renderPadBindGrid();
+      });
+    });
+    padBindGrid.appendChild(btn);
+  }
+}
+document.getElementById('resetPadBindsBtn')?.addEventListener('click', () => {
+  padBindings = { ...DEFAULT_PAD_BINDINGS };
+  input.padBindings = padBindings;
+  savePadBindings(padBindings);
+  renderPadBindGrid();
+});
+
+// ---- Gamepad menu navigation (TV: no mouse, so the pad must be able
+// to drive the title / pause / end menus). D-pad or stick moves a
+// visible focus ring, Cross activates, Options quick-starts. ----
+const menuNav = { els: [] as HTMLElement[], idx: 0, prev: new Map<string, boolean>(), nextRepeatAt: 0, root: null as HTMLElement | null };
+
+function currentOverlay(): HTMLElement | null {
+  if (!titleEl.classList.contains('hidden')) return titleEl;
+  if (!pauseEl.classList.contains('hidden')) return pauseEl;
+  if (!endEl.classList.contains('hidden')) return endEl;
+  return null;
+}
+
+function pollMenuNav(now: number): void {
+  const root = currentOverlay();
+  if (!root || padCaptureActive) {
+    if (menuNav.els.length) menuNav.els.forEach((e) => e.classList.remove('pad-focus'));
+    menuNav.els = []; menuNav.root = null;
+    return;
+  }
+  if (root !== menuNav.root) { menuNav.root = root; menuNav.idx = 0; }
+  const els = [...root.querySelectorAll('button')].filter((b) => !b.classList.contains('hidden')) as HTMLElement[];
+  menuNav.els = els;
+  if (els.length === 0) return;
+  menuNav.idx = Math.max(0, Math.min(menuNav.idx, els.length - 1));
+  els.forEach((e, i) => e.classList.toggle('pad-focus', i === menuNav.idx));
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) as Gamepad[] : [];
+  const pad = pads.find((p) => !/remote/i.test(p.id) && p.axes.length >= 4 && p.buttons.length >= 10);
+  if (!pad) return;
+  const edge = (i: number): boolean => {
+    const k = `m${i}`;
+    const cur = padButton(pad, i);
+    const was = menuNav.prev.get(k) ?? false;
+    menuNav.prev.set(k, cur);
+    return cur && !was;
+  };
+  const ax = pad.axes[0] ?? 0; const ay = pad.axes[1] ?? 0;
+  let mx = 0; let my = 0;
+  if (padButton(pad, 14) || ax < -0.6) mx = -1; else if (padButton(pad, 15) || ax > 0.6) mx = 1;
+  if (padButton(pad, 12) || ay < -0.6) my = -1; else if (padButton(pad, 13) || ay > 0.6) my = 1;
+  if ((mx !== 0 || my !== 0) && now >= menuNav.nextRepeatAt) {
+    menuNav.nextRepeatAt = now + 180;
+    const inGrid = els[menuNav.idx]?.classList.contains('stage-btn');
+    if (mx !== 0) menuNav.idx += mx;
+    if (my !== 0) menuNav.idx += inGrid ? my * 3 : my;
+    menuNav.idx = ((menuNav.idx % els.length) + els.length) % els.length;
+  }
+  if (edge(0)) els[menuNav.idx]?.click();
+  if (edge(9) && root === titleEl) document.getElementById('startBtn')?.click();
+}
+
 function setPaused(next: boolean): void {
   paused = next;
   bgm.setDucked(next);
   if (next) {
     syncAudioUi();
     renderBindGrid();
+    renderPadBindGrid();
     pauseEl.classList.remove('hidden');
   } else {
     input.cancelCapture();
+    input.cancelPadCapture();
+    padCaptureActive = false;
     pauseEl.classList.add('hidden');
   }
 }
@@ -291,6 +387,8 @@ fitApp();
 function frame(now: number): void {
   requestAnimationFrame(frame);
   updatePadDebug();
+  pollMenuNav(now);
+  if (paused) input.servicePadCapture();
   let elapsed = now - last;
   last = now;
   if (elapsed > MAX_FRAME_SPIKE_MS) elapsed = MAX_FRAME_SPIKE_MS;
@@ -299,7 +397,7 @@ function frame(now: number): void {
 
   if (!running) {
     const c = input.desiredPlayerCount;
-    coopStatus.textContent = `${c} PLAYER${c > 1 ? 'S' : ''} READY · P2 press ENTER · P3/P4 connect Pads or press F3/F4`;
+    coopStatus.textContent = `${c} PLAYER${c > 1 ? 'S' : ''} READY · PAD: D-PAD + ✕ · P2 ENTER or pad START · P3/P4 F3/F4`;
     renderer.draw(world, 1);
     return;
   }

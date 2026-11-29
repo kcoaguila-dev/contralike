@@ -78,6 +78,7 @@
   .slider-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; font-size: 18px; }
   .slider-row input[type=range] { width: 145px; accent-color: #22d3ee; }
   .bind-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .pad-focus { outline: 3px solid #ffe066 !important; outline-offset: 2px; }
   .bind-btn {
     background: #0e1013 !important; border: 1px solid #475569 !important; box-shadow: none !important;
     padding: 5px 7px !important; font-family: var(--mono-font) !important; font-size: 16px !important;
@@ -115,7 +116,7 @@
     <p id="stageSubtitle">6 handcrafted arcade stages · 1–4P local co-op · 16-bit WebAudio BGM</p>
     <div id="stageGrid" class="stage-grid"></div>
     <p id="coopStatus" style="color:#67e8f9">
-      P1 READY (WASD/JKL) · P2 press ENTER · P3/P4 connect Pads or press F3/F4
+      P1 READY · PAD: D-PAD TO MOVE, ✕ TO SELECT · P2 press ENTER or pad START · P3/P4 F3/F4
     </p>
     <div class="btn-row">
       <button id="startBtn">START — STANDARD</button>
@@ -147,6 +148,13 @@
         <div class="btn-row" style="justify-content:flex-start;margin-top:8px">
           <button id="resetBindsBtn" class="alt">RESET DEFAULTS</button>
         </div>
+      </div>
+    </div>
+    <div class="menu-box" style="margin-top:10px;width:100%;max-width:760px">
+      <h3>GAMEPAD BINDINGS (CLICK, THEN PRESS A PAD BUTTON)</h3>
+      <div id="padBindGrid" class="bind-grid"></div>
+      <div class="btn-row" style="justify-content:flex-start;margin-top:8px">
+        <button id="resetPadBindsBtn" class="alt">RESET PAD DEFAULTS</button>
       </div>
     </div>
     <div class="menu-box" style="margin-top:10px;width:100%;max-width:760px">

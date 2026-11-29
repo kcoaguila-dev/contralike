@@ -107,3 +107,13 @@ describe('raw Sony layout (unmapped DS4 over Bluetooth)', () => {
     expect(q1?.fireHeld).toBe(true);
   });
 });
+
+describe('remappable pad bindings', () => {
+  it('a remapped jump button replaces the default', () => {
+    const im = managerWithPads([fakePad({ buttons: { 2: { pressed: true } } })]);
+    im.padBindings = { jump: 2, fire: 0, dash: 1, deflect: 3, aimLock: 4, swap: 5 };
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.jumpPressed).toBe(true);
+    expect(p1?.fireHeld).toBe(false); // button 0 is no longer jump; fire moved to 0 but button 2 is held
+  });
+});
