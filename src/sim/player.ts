@@ -83,7 +83,8 @@ function tryDeflect(world: WorldState, p: PlayerState): void {
     const dot = dist === 0 ? 1 : (dx * p.aim.x + dy * p.aim.y) / dist;
     if (dot < TUNING.deflectArcDot && dist > 10) continue;
     pr.fromPlayer = true; pr.ownerId = p.id; pr.deflected = true; pr.weapon = 'blaster';
-    pr.damage = Math.max(1, pr.damage);
+    // Parry-core orbs are THE counterplay shot: they come back at 18.
+    pr.damage = pr.visual === 'parry_core' ? 18 : Math.max(1, pr.damage);
     const sp = Math.max(520, Math.hypot(pr.vel.x, pr.vel.y));
     pr.vel.x = p.aim.x * sp; pr.vel.y = p.aim.y * sp;
     if (pr.vel.x === 0 && pr.vel.y === 0) pr.vel.x = p.facing * sp;

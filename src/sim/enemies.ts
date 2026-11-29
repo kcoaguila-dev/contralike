@@ -2,9 +2,9 @@
 // Cardinal invariant: no enemy fires until its AABB has been inside the camera viewport for >= 300 ms.
 import { TUNING } from '../data/tuning';
 import { msToTicks } from './constants';
-import { bossPhaseForHp, bossVolleyCount, bossVolleyTicks, isBossKind, stepStageBoss } from './boss';
+import { bossPhaseForHp, bossVolleyCount, bossVolleyTicks, isBossKind, parryVulnTicks, stepStageBoss } from './boss';
 import { spawnProjectile } from './projectiles';
-import type { EnemyState, PlayerState, WorldState } from './types';
+import type { EnemyState, PlayerState, ProjectileVisual, WorldState } from './types';
 
 export const FIRE_GATE_TICKS = msToTicks(TUNING.enemyFireGateMs); // 18
 
@@ -28,6 +28,7 @@ export function createEnemy(
     jetpack_drone: { w: 38, h: 32, hp: 3, armored: false },
     flamethrower: { w: 38, h: 46, hp: 6, armored: true },
     miniboss: { w: 76, h: 84, hp: Math.round((TUNING.minibossHp + Math.round(bossHpBonus * 0.35)) * (playerCount >= 3 ? 1.3 : 1)), armored: true },
+    citadel_turret: { w: 40, h: 36, hp: 26, armored: true },
     boss: { w: 110, h: 110, hp: Math.round((TUNING.bossHp1P + bossHpBonus) * bossScale), armored: true },
   };
   const d = base[kind];
@@ -36,7 +37,7 @@ export function createEnemy(
     id, kind, pos: { x, y }, prevPos: { x, y }, vel: { x: 0, y: 0 },
     w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, alive: true, facing: -1,
     fireCooldownTicks: 30 + id * 7, visibleTicks: 0, telegraphTicks: 0,
-    phase: 1, phaseTicks: 0, attackKind: 'idle', attackTicks: 0, attackCycle: 0,
+    phase: 1, phaseTicks: 0, vulnerableTicks: 0, attackStage: 0, attackKind: 'idle', attackTicks: 0, attackCycle: 0,
     spawnX: x, spawnY: y, armored: d.armored, form,
   };
 }
@@ -167,6 +168,7 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
   const target = nearestPlayer(world, e);
   if (target && e.attackKind !== 'rail_charge') e.facing = target.pos.x < e.pos.x ? -1 : 1;
 
+  if (e.vulnerableTicks > 0) e.vulnerableTicks--;
   if (isBossKind(e.kind)) {
     const ph = bossPhaseForHp(e);
     if (ph !== e.phase) {
@@ -189,10 +191,11 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
       }
       break;
     }
-    case 'turret': {
+    case 'turret':
+    case 'citadel_turret': {
       if (mayFire && e.fireCooldownTicks <= 0) {
         fireAt(world, e, target, 320, 1, 0);
-        e.fireCooldownTicks = 120;
+        e.fireCooldownTicks = e.kind === 'citadel_turret' ? 135 : 120;
       }
       break;
     }
@@ -266,8 +269,15 @@ export function damageEnemy(
   damage: number,
   piercingWeapon: boolean,
   hitFromX?: number,
+  visual?: ProjectileVisual,
 ): void {
   if (!e.alive) return;
+  // Omega Citadel (Stage 6) is shielded while either flanking reactor
+  // turret lives: hits spark off the shield and deal no damage.
+  if (e.kind === 'boss' && world.stageId === 6 && world.enemies.some((t) => t.kind === 'citadel_turret' && t.alive)) {
+    world.events.push({ type: 'HIT_CONFIRMED', enemyId: e.id, x: e.pos.x + e.w / 2, y: e.pos.y + e.h / 2, damage: 0, killed: false });
+    return;
+  }
   // Shield Trooper blocks frontal non-piercing projectiles (forcing Laser, Arc AoE, or flanking).
   if (e.kind === 'shield_trooper' && !piercingWeapon && hitFromX !== undefined) {
     const hitInFront = (e.facing < 0 && hitFromX < e.pos.x + e.w / 2) || (e.facing > 0 && hitFromX > e.pos.x + e.w / 2);
@@ -276,8 +286,14 @@ export function damageEnemy(
       return;
     }
   }
-  const dealt = e.armored && !piercingWeapon ? Math.max(1, damage - 1) : damage;
+  const base = e.armored && !piercingWeapon ? Math.max(1, damage - 1) : damage;
+  const dealt = e.vulnerableTicks > 0 ? Math.round(base * 1.5) : base; // overheat punish window
   e.hp -= dealt;
+  // A reflected parry-core orb cracking the boss open is the counterplay
+  // the whole overhaul is built around.
+  if (visual === 'parry_core' && isBossKind(e.kind) && e.hp > 0) {
+    e.vulnerableTicks = Math.max(e.vulnerableTicks, parryVulnTicks(world.stageId));
+  }
   world.events.push({ type: 'HIT_CONFIRMED', enemyId: e.id, x: e.pos.x + e.w / 2, y: e.pos.y + e.h / 2, damage: dealt, killed: e.hp <= 0 });
   if (e.hp <= 0) {
     e.alive = false;

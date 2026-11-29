@@ -34,6 +34,8 @@ export interface HazardSpawn {
   readonly periodTicks: number;
   readonly activeTicks: number;
   readonly phaseOffset: number;
+  readonly bossSynced?: boolean;
+  readonly phase2Only?: boolean;
 }
 
 export interface StageDef {
@@ -95,6 +97,7 @@ export const STAGES: readonly StageDef[] = [
       { rect: { x: 2220, y: 386, w: 260, h: 14 }, oneWay: true },
       { rect: { x: 3340, y: 384, w: 240, h: 14 }, oneWay: true },
       { rect: { x: 3760, y: 312, w: 220, h: 14 }, oneWay: true },
+      { rect: { x: 4060, y: 348, w: 230, h: 14 }, oneWay: true },
       { rect: { x: 940, y: 432, w: 48, h: 48 }, oneWay: false },
       { rect: { x: 2050, y: 432, w: 48, h: 48 }, oneWay: false },
     ],
@@ -107,7 +110,9 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'jetpack_drone', x: 1920, y: 200 },
       { kind: 'sniper', x: 1960, y: 304 - 44 },
       { kind: 'rifleman', x: 2140, y: G - 44 },
-      { kind: 'miniboss', x: 2740, y: G - 84 },
+      { kind: 'shield_trooper', x: 2680, y: G - 46 },
+      { kind: 'rifleman', x: 2790, y: G - 44 },
+      { kind: 'jetpack_drone', x: 2920, y: 210 },
       { kind: 'jetpack_drone', x: 3040, y: 230 },
       { kind: 'boss', x: 3920, y: G - 110 },
     ],
@@ -128,7 +133,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 3,
     name: 'SUB-ZERO RELAY',
-    subtitle: 'Crumbling ice bridges, aerial drones, and the swooping Cryo Valkyrie. The Frost Aegis returns — transformed.',
+    subtitle: 'Crumbling ice bridges, aerial drone ambushes, and the swooping Cryo Valkyrie.',
     minibossName: 'FROST AEGIS',
     bossName: 'CRYO VALKYRIE',
     length: 4500,
@@ -155,9 +160,13 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'jetpack_drone', x: 1920, y: 210 },
       { kind: 'rifleman', x: 2140, y: 392 - 44 },
       { kind: 'sniper', x: 2240, y: G - 44 },
-      { kind: 'miniboss', x: 2800, y: G - 84 },
+      { kind: 'jetpack_drone', x: 2740, y: 200 },
+      { kind: 'sniper', x: 2860, y: G - 44 },
+      { kind: 'jetpack_drone', x: 2960, y: 245 },
       { kind: 'jetpack_drone', x: 3140, y: 210 },
-      { kind: 'miniboss', x: 3560, y: G - 84, form: 2 },
+      { kind: 'sniper', x: 3500, y: 378 - 44 },
+      { kind: 'jetpack_drone', x: 3620, y: 210 },
+      { kind: 'rifleman', x: 3720, y: G - 44 },
       { kind: 'boss', x: 4020, y: G - 110 },
     ],
     pickups: [
@@ -201,6 +210,8 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'flame_vent', rect: { x: 1980, y: 330, w: 34, h: 150 }, periodTicks: 170, activeTicks: 55, phaseOffset: 85 },
       { kind: 'flame_vent', rect: { x: 2620, y: 330, w: 34, h: 150 }, periodTicks: 160, activeTicks: 50, phaseOffset: 40 },
       { kind: 'flame_vent', rect: { x: 3380, y: 330, w: 34, h: 150 }, periodTicks: 170, activeTicks: 55, phaseOffset: 110 },
+      { kind: 'flame_vent', rect: { x: 3980, y: 330, w: 34, h: 150 }, periodTicks: 170, activeTicks: 55, phaseOffset: 0, bossSynced: true },
+      { kind: 'flame_vent', rect: { x: 4280, y: 330, w: 34, h: 150 }, periodTicks: 170, activeTicks: 55, phaseOffset: 0, bossSynced: true },
     ],
     enemies: [
       { kind: 'flamethrower', x: 820, y: G - 46 },
@@ -210,7 +221,9 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'turret', x: 1900, y: 312 - 30 },
       { kind: 'sniper', x: 2280, y: 396 - 44 },
       { kind: 'flamethrower', x: 2420, y: G - 46 },
-      { kind: 'miniboss', x: 2880, y: G - 84 },
+      { kind: 'runner', x: 2740, y: G - 36 },
+      { kind: 'flamethrower', x: 2860, y: G - 46 },
+      { kind: 'shield_trooper', x: 2980, y: G - 46 },
       { kind: 'flamethrower', x: 3220, y: G - 46 },
       { kind: 'boss', x: 4100, y: G - 110 },
     ],
@@ -254,6 +267,8 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'laser_grid', rect: { x: 880, y: 340, w: 12, h: 140 }, periodTicks: 150, activeTicks: 60, phaseOffset: 0 },
       { kind: 'laser_grid', rect: { x: 1940, y: 340, w: 12, h: 140 }, periodTicks: 150, activeTicks: 60, phaseOffset: 75 },
       { kind: 'laser_grid', rect: { x: 3200, y: 340, w: 12, h: 140 }, periodTicks: 140, activeTicks: 55, phaseOffset: 30 },
+      { kind: 'laser_grid', rect: { x: 3980, y: 340, w: 12, h: 140 }, periodTicks: 150, activeTicks: 60, phaseOffset: 0, phase2Only: true },
+      { kind: 'laser_grid', rect: { x: 4300, y: 340, w: 12, h: 140 }, periodTicks: 150, activeTicks: 60, phaseOffset: 75, phase2Only: true },
     ],
     enemies: [
       { kind: 'shield_trooper', x: 640, y: G - 46 },
@@ -264,7 +279,9 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'jetpack_drone', x: 1920, y: 210 },
       { kind: 'sniper', x: 2180, y: 390 - 44 },
       { kind: 'shield_trooper', x: 2320, y: G - 46 },
-      { kind: 'miniboss', x: 2940, y: G - 84 },
+      { kind: 'sniper', x: 2880, y: G - 44 },
+      { kind: 'jetpack_drone', x: 3000, y: 200 },
+      { kind: 'shield_trooper', x: 3080, y: G - 46 },
       { kind: 'sniper', x: 3320, y: G - 44 },
       { kind: 'boss', x: 4200, y: G - 110 },
     ],
@@ -327,7 +344,9 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'shield_trooper', x: 3300, y: G - 46 },
       { kind: 'flamethrower', x: 3420, y: G - 46 },
       { kind: 'sniper', x: 3560, y: G - 44 },
+      { kind: 'citadel_turret', x: 4160, y: G - 36 },
       { kind: 'boss', x: 4380, y: G - 110 },
+      { kind: 'citadel_turret', x: 4640, y: G - 36 },
     ],
     pickups: [
       { weapon: 'spread', x: 480, y: G - 26, paired: true },

@@ -27,7 +27,7 @@ export const TUNING = {
   deflectCooldownMs: 380, // independent of gun fire rate (spec)
   deflectRange: 46,
   deflectArcDot: 0.15, // deflect cone around aim/facing
-  bossHp1P: 220,
+  bossHp1P: 170,
   bossHpCoopScale: 1.5,
   bossHpScaleByPlayers: [1.0, 1.5, 1.9, 2.3] as readonly [number, number, number, number],
   minibossHp: 70,

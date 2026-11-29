@@ -1,8 +1,10 @@
 // Variety pass (research-backed): the campaign must not repeat one skeleton,
 // one miniboss, and one weapon kit six times. These tests pin the fixes:
-// rotating miniboss variants, a transformed rematch, a stage with NO
-// miniboss, a mid-campaign weapon debut (FLAME, Stage 4), and a second
-// hazard family (flame vents) joining the laser grids.
+// rotating miniboss variants (the kind stays supported in the sim), a
+// mid-campaign weapon debut (FLAME, Stage 4), and a second hazard family
+// (flame vents) joining the laser grids. Boss Overhaul update: NO stage
+// spawns the recycled generic miniboss any more — mid-stage beats are
+// bespoke ambush squads, and the boss HUD bar belongs to real bosses.
 import { describe, expect, it } from 'vitest';
 import { STAGES } from '../src/data/stages';
 import { WEAPONS } from '../src/data/tuning';
@@ -17,24 +19,26 @@ function stage(id: number) {
 }
 
 describe('stage skeleton variety (data)', () => {
-  it('Stage 6 has NO miniboss — an elite gauntlet breaks the skeleton', () => {
-    expect(stage(6).enemies.filter((e) => e.kind === 'miniboss')).toHaveLength(0);
-    expect(stage(6).enemies.filter((e) => e.kind === 'boss')).toHaveLength(1);
-  });
-
-  it('Stage 3 has two minibosses, the second a form-2 transformed rematch', () => {
-    const mbs = stage(3).enemies.filter((e) => e.kind === 'miniboss');
-    expect(mbs).toHaveLength(2);
-    expect(mbs[0]?.form ?? 1).toBe(1);
-    expect(mbs[1]?.form).toBe(2);
-    expect((mbs[1]?.x ?? 0)).toBeGreaterThan(mbs[0]?.x ?? 0);
-  });
-
-  it('every other stage keeps exactly one miniboss and one boss', () => {
-    for (const id of [1, 2, 4, 5]) {
-      expect(stage(id).enemies.filter((e) => e.kind === 'miniboss'), `stage ${id}`).toHaveLength(1);
+  it('NO stage spawns the recycled generic miniboss — the boss bar is for real bosses', () => {
+    for (const id of [1, 2, 3, 4, 5, 6]) {
+      expect(stage(id).enemies.filter((e) => e.kind === 'miniboss'), `stage ${id}`).toHaveLength(0);
       expect(stage(id).enemies.filter((e) => e.kind === 'boss'), `stage ${id}`).toHaveLength(1);
     }
+  });
+
+  it('Stage 3 mid-stage beats are aerial ambushes (drones + snipers), not a miniboss', () => {
+    const s3 = stage(3).enemies;
+    expect(s3.filter((e) => e.kind === 'jetpack_drone').length).toBeGreaterThanOrEqual(4);
+    expect(s3.filter((e) => e.kind === 'sniper').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('Stage 6 fields two flanking citadel turrets around Omega Citadel', () => {
+    const s6 = stage(6).enemies;
+    const turrets = s6.filter((e) => e.kind === 'citadel_turret');
+    const boss = s6.find((e) => e.kind === 'boss')!;
+    expect(turrets).toHaveLength(2);
+    expect(turrets[0]!.x).toBeLessThan(boss.x);
+    expect(turrets[1]!.x).toBeGreaterThan(boss.x);
   });
 
   it('miniboss variants rotate: hover, charger, sentry across the campaign', () => {
@@ -90,9 +94,13 @@ describe('miniboss variants behave differently (sim)', () => {
   it('charger (S2) closes distance and charges — it does not hover in place', () => {
     const w = createWorld({ stageId: 2, playerCount: 1 });
     w.graceTicks = 0;
-    const mb = w.enemies.find((e) => e.kind === 'miniboss')!;
+    // No stage spawns a generic miniboss any more; inject one to keep
+    // pinning the sim-side variant behavior for future bespoke use.
+    const mb = createEnemy(40, 'miniboss', 1500, 480 - 84, 1, 0, 1);
+    w.enemies.push(mb);
     const p = w.players[0]!;
     p.pos.x = mb.pos.x - 320; p.pos.y = 432;
+    p.invulnTicks = 100000; // behavior probe: the player must not die mid-test
     w.camera.x = Math.max(0, mb.pos.x - 480);
     let minX = mb.pos.x;
     let sawCharge = false;
@@ -109,9 +117,11 @@ describe('miniboss variants behave differently (sim)', () => {
   it('sentry (S3) fires a rotating spiral — projectiles leave in many directions', () => {
     const w = createWorld({ stageId: 3, playerCount: 1 });
     w.graceTicks = 0;
-    const mb = w.enemies.find((e) => e.kind === 'miniboss')!;
+    const mb = createEnemy(41, 'miniboss', 1500, 480 - 84, 1, 0, 1);
+    w.enemies.push(mb);
     const p = w.players[0]!;
     p.pos.x = mb.pos.x - 260; p.pos.y = 432;
+    p.invulnTicks = 100000;
     w.camera.x = Math.max(0, mb.pos.x - 480);
     const buckets = new Set<number>();
     for (let i = 0; i < 300; i++) {

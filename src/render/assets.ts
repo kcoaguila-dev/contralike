@@ -6,9 +6,9 @@ TextureStyle.defaultOptions.scaleMode = 'nearest';
 
 export type EnemySpriteKey = EnemyKind | 'boss_2' | 'boss_3' | 'boss_4' | 'boss_5' | 'boss_6';
 export type PickupSpriteName = 'pickup_blaster' | 'pickup_spread' | 'pickup_laser' | 'pickup_arc' | 'pickup_flame';
-export type FxSpriteName = 'flame_vent' | 'revive_beacon' | 'drop_pod';
+export type FxSpriteName = 'flame_vent' | 'revive_beacon' | 'drop_pod' | 'fx_mortar' | 'fx_ice_shard';
 export type SpriteName = 'p1' | 'p2' | EnemySpriteKey | PickupSpriteName | FxSpriteName;
-export type StripName = 'p1_run' | 'p2_run' | 'p1_jump' | 'p2_jump' | 'flame_jet';
+export type StripName = 'p1_run' | 'p2_run' | 'p1_jump' | 'p2_jump' | 'flame_jet' | 'fx_shockwave' | 'fx_parry_core';
 
 export interface BiomeTileTextures {
   readonly groundTop: Texture;
@@ -58,6 +58,9 @@ const FILES: Record<SpriteName, string> = {
   flame_vent: 'flame_vent.png',
   revive_beacon: 'revive_beacon.png',
   drop_pod: 'drop_pod.png',
+  fx_mortar: 'fx_mortar.png',
+  fx_ice_shard: 'fx_ice_shard.png',
+  citadel_turret: 'citadel_turret.png',
 };
 
 const STRIPS: Record<StripName, { file: string; frameW: number; frameH: number }> = {
@@ -66,6 +69,8 @@ const STRIPS: Record<StripName, { file: string; frameW: number; frameH: number }
   p1_jump: { file: 'p1_jump.png', frameW: 32, frameH: 48 },
   p2_jump: { file: 'p2_jump.png', frameW: 32, frameH: 48 },
   flame_jet: { file: 'flame_jet.png', frameW: 32, frameH: 32 },
+  fx_shockwave: { file: 'fx_shockwave.png', frameW: 28, frameH: 24 },
+  fx_parry_core: { file: 'fx_parry_core.png', frameW: 20, frameH: 20 },
 };
 
 const ENEMY_STRIP_SPECS: Record<EnemySpriteKey, { frameW: number; frameH: number }> = {
@@ -83,6 +88,7 @@ const ENEMY_STRIP_SPECS: Record<EnemySpriteKey, { frameW: number; frameH: number
   boss_4: { frameW: 110, frameH: 110 },
   boss_5: { frameW: 110, frameH: 110 },
   boss_6: { frameW: 110, frameH: 110 },
+  citadel_turret: { frameW: 40, frameH: 36 },
 };
 
 async function loadHorizontalStrip(url: string, frameW: number, frameH: number): Promise<Texture[] | null> {

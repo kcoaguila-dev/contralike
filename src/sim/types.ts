@@ -86,6 +86,7 @@ export type EnemyKind =
   | 'jetpack_drone'
   | 'flamethrower'
   | 'miniboss'
+  | 'citadel_turret'
   | 'boss';
 
 export type BossAttackKind =
@@ -97,6 +98,8 @@ export type BossAttackKind =
   | 'ice_wave'
   | 'teleport_ring'
   | 'laser_sweep'
+  | 'parry_core'
+  | 'dive_swoop'
   | 'mb_charge';
 
 export interface EnemyState {
@@ -113,6 +116,8 @@ export interface EnemyState {
   telegraphTicks: number; // sniper / boss attack telegraph
   phase: number; // boss/miniboss phase, 1-based
   phaseTicks: number;
+  vulnerableTicks: number; // overheat/stun punish window: no firing, 1.5x damage taken
+  attackStage: number; // generic per-boss counter (charge passes, quake count)
   attackKind: BossAttackKind;
   form: number; // miniboss rematch form (1 = first fight, 2 = transformed rematch)
   attackTicks: number;
@@ -122,8 +127,11 @@ export interface EnemyState {
   armored: boolean;
 }
 
+export type ProjectileVisual = 'orb' | 'shockwave' | 'parry_core' | 'mortar' | 'ice_shard';
+
 export interface Projectile {
   active: boolean;
+  visual?: ProjectileVisual;
   pos: Vec; prevPos: Vec;
   vel: Vec;
   damage: number;
@@ -173,6 +181,8 @@ export interface Hazard {
   periodTicks: number;
   activeTicks: number;
   phaseOffset: number;
+  bossSynced: boolean; // flame vents slaved to the stage boss's slam pulse
+  phase2Only: boolean; // laser grids that only wake in boss phase 2+
   active: boolean;
   telegraphing: boolean;
 }
@@ -203,6 +213,7 @@ export interface WorldState {
   hitStopTicks: number;
   graceTicks: number; // spawn grace remaining; enemies hold while > 0
   shakeTicks: number;
+  bossVentPulseTicks: number; // Forge Colossus quake keeps arena vents lit
   levelLength: number;
 }
 

@@ -337,10 +337,10 @@ describe('determinism & architecture', () => {
     step(w, [inp({})]);
     expect(w.checkpointIndex).toBe(1);
   });
-  it('stage has the 4-beat cast: intro enemies, miniboss, boss', () => {
+  it('stage has the 4-beat cast: intro enemies, ambush squad, boss (no generic miniboss)', () => {
     const w = createWorld();
     const kinds = w.enemies.map((e) => e.kind);
-    expect(kinds).toContain('miniboss');
+    expect(kinds).not.toContain('miniboss');
     expect(kinds).toContain('boss');
     expect(kinds).toContain('sniper');
     expect(kinds).toContain('turret');

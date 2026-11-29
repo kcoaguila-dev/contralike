@@ -6,6 +6,7 @@ import { TUNING } from '../data/tuning';
 import { FIXED_DT, msToTicks } from './constants';
 import { aabbOverlap, enemyAabb, playerBody, playerHurtbox, pointInAabb } from './collision';
 import { createEnemy, damageEnemy, stepEnemy } from './enemies';
+import { isBossKind } from './boss';
 import { createPlayer, damagePlayer, stepPlayer } from './player';
 import { createProjectilePool } from './projectiles';
 import type { DifficultyMode, PlayerCount, PlayerInput, Projectile, WorldState } from './types';
@@ -44,13 +45,15 @@ export function createWorld(opts: CreateOpts = {}): WorldState {
       periodTicks: h.periodTicks,
       activeTicks: h.activeTicks,
       phaseOffset: h.phaseOffset,
+      bossSynced: h.bossSynced ?? false,
+      phase2Only: h.phase2Only ?? false,
       active: false,
       telegraphing: false,
     })),
     camera: { x: 0, y: 0, w: TUNING.viewportW, h: TUNING.viewportH },
     events: [], rngState: (opts.seed ?? 1337) | 0,
     score: 0, checkpointX: 40, checkpointIndex: -1,
-    stageComplete: false, bossDefeated: false, gameOver: false,
+    stageComplete: false, bossDefeated: false, gameOver: false, bossVentPulseTicks: 0,
     hitStopTicks: 0, graceTicks: msToTicks(TUNING.spawnGraceMs), shakeTicks: 0, levelLength: stage.length,
   };
   stage.enemies.forEach((s, i) => {
@@ -112,10 +115,26 @@ function stepPlatformsAndHazards(world: WorldState): void {
     }
   }
 
+  if (world.bossVentPulseTicks > 0) world.bossVentPulseTicks--;
+  const bossNow = world.enemies.find((e) => e.kind === 'boss');
   for (const hz of world.hazards) {
-    const phase = (world.tick + hz.phaseOffset) % hz.periodTicks;
-    hz.active = phase < hz.activeTicks;
-    hz.telegraphing = !hz.active && phase >= hz.periodTicks - 24;
+    if (hz.bossSynced) {
+      // Forge Colossus arena vents: dark until a quake pulse lights them.
+      hz.active = world.bossVentPulseTicks > 0;
+      hz.telegraphing = !hz.active && !!bossNow && bossNow.attackKind === 'claw_slam' && bossNow.telegraphTicks > 0;
+    } else if (hz.phase2Only) {
+      // Archon Warden arena grids: only wake once the boss hits phase 2+.
+      if (!bossNow || bossNow.phase < 2) { hz.active = false; hz.telegraphing = false; }
+      else {
+        const phase = (world.tick + hz.phaseOffset) % hz.periodTicks;
+        hz.active = phase < hz.activeTicks;
+        hz.telegraphing = !hz.active && phase >= hz.periodTicks - 24;
+      }
+    } else {
+      const phase = (world.tick + hz.phaseOffset) % hz.periodTicks;
+      hz.active = phase < hz.activeTicks;
+      hz.telegraphing = !hz.active && phase >= hz.periodTicks - 24;
+    }
     if (hz.active) {
       for (const p of world.players) {
         if (!p.alive || p.invulnTicks > 0 || p.locomotion.kind === 'downed') continue;
@@ -159,7 +178,7 @@ function stepProjectiles(world: WorldState): void {
           consumed = true; break;
         }
         if (pr.piercing) pr.hitIds.push(e.id);
-        damageEnemy(world, e, pr.damage, pr.piercing || pr.deflected || pr.weapon === 'laser', pr.prevPos.x);
+        damageEnemy(world, e, pr.damage, pr.piercing || pr.deflected || pr.weapon === 'laser', pr.prevPos.x, pr.visual);
         world.hitStopTicks = Math.max(world.hitStopTicks, 2);
         world.shakeTicks = Math.max(world.shakeTicks, 3);
         if (!pr.piercing) { consumed = true; break; }
@@ -177,7 +196,10 @@ function stepProjectiles(world: WorldState): void {
         const hbPad = { x: hb.x - 3, y: hb.y - 3, w: hb.w + 6, h: hb.h + 6 };
         const midX = (pr.prevPos.x + pr.pos.x) / 2;
         const midY = (pr.prevPos.y + pr.pos.y) / 2;
-        if (pointInAabb(pr.pos.x, pr.pos.y, hbPad) || pointInAabb(midX, midY, hbPad)) {
+        // Shockwaves are a ~22px tall ground wall, not a point: test a
+        // second point up the wave's face so only a real jump clears it.
+        const waveHit = pr.visual === 'shockwave' && pointInAabb(pr.pos.x, pr.pos.y - 14, hbPad);
+        if (pointInAabb(pr.pos.x, pr.pos.y, hbPad) || pointInAabb(midX, midY, hbPad) || waveHit) {
           damagePlayer(world, p, pr.damage);
           pr.active = false;
           break;
@@ -263,6 +285,29 @@ function stepCoop(world: WorldState): void {
   }
 }
 
+/** Boss fights restart cleanly when the player dies and respawns:
+ *  every living boss/miniboss returns to full HP, Phase 1, its spawn
+ *  anchor, with all attack state cleared — and the arena is swept of
+ *  enemy projectiles. Dead bosses stay dead. */
+export function resetBossesOnRespawn(world: WorldState): void {
+  for (const e of world.enemies) {
+    if (!e.alive || !isBossKind(e.kind)) continue;
+    e.hp = e.maxHp;
+    e.phase = 1;
+    e.phaseTicks = 0;
+    e.attackKind = 'idle';
+    e.attackTicks = 0;
+    e.attackStage = 0;
+    e.telegraphTicks = 0;
+    e.vulnerableTicks = 0;
+    e.pos.x = e.spawnX; e.pos.y = e.spawnY;
+    e.prevPos.x = e.spawnX; e.prevPos.y = e.spawnY;
+    e.vel.x = 0; e.vel.y = 0;
+  }
+  for (const pr of world.projectiles) if (!pr.fromPlayer) pr.active = false;
+  world.bossVentPulseTicks = 0;
+}
+
 function stepRespawns(world: WorldState): void {
   const stage = getStage(world.stageId);
   const anyActive = world.players.some((q) => q.alive && q.locomotion.kind !== 'downed');
@@ -292,6 +337,10 @@ function stepRespawns(world: WorldState): void {
       p.respawnTicks = 0;
       p.locomotion = { kind: 'idle' };
       world.events.push({ type: 'PLAYER_RESPAWNED', playerId: p.id });
+      // Solo runs restart the boss fight from scratch on respawn;
+      // co-op catch-up respawns must not reset a boss teammates are
+      // actively fighting, so this is 1P-only.
+      if (world.playerCount === 1) resetBossesOnRespawn(world);
     }
   }
 }

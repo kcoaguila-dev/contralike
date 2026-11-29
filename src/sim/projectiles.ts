@@ -1,6 +1,6 @@
 // Pre-allocated projectile pool (rule 4): zero allocation during play.
 import { PROJECTILE_POOL_SIZE } from './constants';
-import type { Projectile } from './types';
+import type { Projectile, ProjectileVisual } from './types';
 import type { WeaponId } from '../data/tuning';
 
 export function createProjectilePool(): Projectile[] {
@@ -19,6 +19,7 @@ export interface SpawnOpts {
   x: number; y: number; vx: number; vy: number; damage: number;
   fromPlayer: boolean; ownerId: number; weapon: WeaponId | 'enemy';
   piercing?: boolean; gravityScale?: number; aoeRadius?: number; lifeTicks?: number;
+  visual?: ProjectileVisual;
 }
 
 export function spawnProjectile(pool: Projectile[], o: SpawnOpts): Projectile | null {
@@ -31,6 +32,7 @@ export function spawnProjectile(pool: Projectile[], o: SpawnOpts): Projectile | 
     p.weapon = o.weapon; p.piercing = o.piercing ?? false;
     p.gravityScale = o.gravityScale ?? 0; p.aoeRadius = o.aoeRadius ?? 0;
     p.lifeTicks = o.lifeTicks ?? 240; p.deflected = false;
+    if (o.visual) p.visual = o.visual; else delete p.visual; // pooled reuse must not leak the last shot's look
     p.hitIds.length = 0; // pooled slot reuse: forget the previous shot's hits
     return p;
   }

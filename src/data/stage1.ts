@@ -39,8 +39,11 @@ export const STAGE1_ENEMIES: EnemySpawn[] = [
   { kind: 'rifleman', x: 1720, y: GROUND_Y - 44 },
   { kind: 'turret', x: 2050, y: 304 - 30 },
   { kind: 'runner', x: 2150, y: GROUND_Y - 36 },
-  // Beat 3 — miniboss
-  { kind: 'miniboss', x: 2720, y: GROUND_Y - 84 },
+  // Beat 3 — dock ambush squad (no boss bar: the HUD bar is for real bosses)
+  { kind: 'runner', x: 2560, y: GROUND_Y - 36 },
+  { kind: 'rifleman', x: 2680, y: GROUND_Y - 44 },
+  { kind: 'turret', x: 2790, y: GROUND_Y - 30 },
+  { kind: 'rifleman', x: 2900, y: GROUND_Y - 44 },
   { kind: 'rifleman', x: 2950, y: GROUND_Y - 44 },
   // Beat 4 — boss
   { kind: 'boss', x: 3820, y: GROUND_Y - 110 },

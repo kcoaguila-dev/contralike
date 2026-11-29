@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { createWorld, step } from '../src/sim/sim';
 import { NEUTRAL_INPUT, type PlayerInput, type WorldState } from '../src/sim/types';
+import { WEAPONS } from '../src/data/tuning';
 
 const inp = (p: Partial<PlayerInput>): PlayerInput => ({ ...NEUTRAL_INPUT, ...p });
 
@@ -28,6 +29,14 @@ function botInput(world: WorldState, st: BotState): PlayerInput {
   // Target: the boss first, then the nearest living enemy, else walk right.
   const boss = world.enemies.find((e) => e.kind === 'boss' && e.alive);
   let target = boss ?? null;
+  // A point-blank add (boss-spawned runner, ambush rusher) chewing the
+  // bot mid-fight outranks the boss: clear it first, like a player would.
+  if (target) {
+    for (const e of world.enemies) {
+      if (!e.alive || e === target) continue;
+      if (Math.abs(e.pos.x + e.w / 2 - cx) < 110 && Math.abs(e.pos.y - p.pos.y) < 60) { target = e; break; }
+    }
+  }
   if (!target) {
     let best: number | null = null;
     for (const e of world.enemies) {
@@ -42,16 +51,30 @@ function botInput(world: WorldState, st: BotState): PlayerInput {
   let dodgeX: -1 | 0 | 1 = 0;
   let dodgeJump = false;
   let deflect = false;
+  // Against an ENGAGED boss, generic panic dodging is a liability:
+  // strafing into fans and panic-dashing got the bot killed in
+  // seconds. The boss fight uses the orbit + verb-specific answers
+  // below instead. (The boss exists from tick 0 — engagement is a
+  // range check, or the whole stage loses its dodging.)
+  const vsBoss = !!boss && Math.abs(boss.pos.x + boss.w / 2 - cx) < 760;
   for (const pr of world.projectiles) {
     if (!pr.active || pr.fromPlayer) continue;
     const px = pr.pos.x + (pr.vel.x / 60) * 12;
     const py = pr.pos.y + (pr.vel.y / 60) * 12;
     const dx = px - cx;
     const dy = py - cy;
+    if (pr.visual === 'parry_core') {
+      // Slow orb: trigger on real distance or the swing whiffs early
+      // and the cooldown eats the actual parry.
+      if (Math.hypot(pr.pos.x - cx, pr.pos.y - cy) < 52) deflect = true;
+      continue;
+    }
     if (Math.abs(dx) < 46 && Math.abs(dy) < 40) {
       if (Math.hypot(dx, dy) < 54) deflect = true;
-      dodgeX = dx >= 0 ? -1 : 1;
-      if (Math.abs(pr.vel.y) < 170) dodgeJump = true;
+      if (!vsBoss) {
+        dodgeX = dx >= 0 ? -1 : 1;
+        if (Math.abs(pr.vel.y) < 170) dodgeJump = true;
+      }
     }
   }
   if (dodgeX !== 0 && world.tick >= st.strafeUntil) {
@@ -59,7 +82,25 @@ function botInput(world: WorldState, st: BotState): PlayerInput {
     st.strafeUntil = world.tick + 18;
   }
 
+  // A parry_core orb in flight is the highest-value object on screen:
+  // returning it deals 18 and opens a 2.5s 1.5x window where the boss
+  // cannot fire. Orbiting dodges the orb's lane, so intercept instead:
+  // stay in its path and let the <52px deflect rule connect.
+  const core = vsBoss
+    ? world.projectiles.find((pr) => pr.active && !pr.fromPlayer && pr.visual === 'parry_core')
+    : undefined;
+
+  // --- Boss-overhaul verbs (the fight is designed around them) ---
+  // The sweeping laser is a true beam at head height: crouch under it.
+  const beamActive = !!boss && boss.attackKind === 'laser_sweep' && boss.attackTicks > 0 && boss.attackTicks <= 20;
+  // Shockwaves are tall ground walls: the only answer is a jump.
+  const waveNear = world.projectiles.some(
+    (pr) => pr.active && !pr.fromPlayer && pr.visual === 'shockwave'
+      && Math.abs(pr.pos.x - cx) < 115 && Math.sign(pr.vel.x) === Math.sign(cx - pr.pos.x),
+  );
+
   // --- Movement + aim ---
+  let runnerHop = false;
   let moveX: -1 | 0 | 1 = 0;
   let moveY: -1 | 0 | 1 = 0;
   const strafing = world.tick < st.strafeUntil;
@@ -67,7 +108,33 @@ function botInput(world: WorldState, st: BotState): PlayerInput {
     const tx = target.pos.x + target.w / 2;
     const ty = target.pos.y + target.h / 2;
     const standoff = target.kind === 'boss' ? 250 : target.kind === 'miniboss' ? 210 : 180;
-    if (strafing) {
+    if (target.kind === 'boss' && vsBoss && !beamActive) {
+      // Boss-spawned runners were the bot's #1 killer at the boss:
+      // kite away from the add (the point-blank retarget above is
+      // already aiming at it) and hop it if it closes anyway.
+      const add = world.enemies.find(
+        (e) => e.alive && e.kind === 'runner' && Math.abs(e.pos.x + e.w / 2 - cx) < 160,
+      );
+      if (add) {
+        const ax = add.pos.x + add.w / 2;
+        moveX = cx < ax ? -1 : 1;
+        if (Math.abs(ax - cx) < 58 && p.grounded) runnerHop = true;
+      }
+      else if (core) {
+        const ox = core.pos.x - cx;
+        moveX = Math.abs(ox) > 34 ? (ox > 0 ? 1 : -1) : 0; // hold the orb's lane
+        if (moveX === 0) moveX = tx >= cx ? 1 : -1; // keep facing the boss for the return
+      }
+      // Never plant against a boss: aimed fans are led at a stationary
+      // player. Orbit inside the standoff band, reversing periodically.
+      else if (strafing) moveX = st.strafeDir;
+      else {
+        if (cx < tx - 330) st.strafeDir = 1;
+        else if (cx > tx - 170) st.strafeDir = -1;
+        else if (world.tick % 50 === 0) st.strafeDir = st.strafeDir === 1 ? -1 : 1;
+        moveX = st.strafeDir;
+      }
+    } else if (strafing) {
       moveX = st.strafeDir;
     } else if (cx < tx - standoff) {
       moveX = 1;
@@ -99,16 +166,17 @@ function botInput(world: WorldState, st: BotState): PlayerInput {
   // Jump to dodge, or hop over ground-level threats while advancing.
   let jumpPressed = false;
   let jumpHeld = world.tick < st.jumpHeldUntil;
-  if (st.stuckTicks > 20 && p.grounded) {
+  if ((st.stuckTicks > 20 || runnerHop) && p.grounded) {
     jumpPressed = true;
     st.jumpHeldUntil = world.tick + 12;
     jumpHeld = true;
     st.stuckTicks = 0;
-  } else if (dodgeJump && p.grounded) {
+  } else if ((dodgeJump || waveNear) && p.grounded && !beamActive) {
     jumpPressed = true;
     st.jumpHeldUntil = world.tick + 10;
     jumpHeld = true;
   }
+  if (beamActive) moveY = 1; // crouch under the beam (fire continues)
   // Hop periodically while advancing so runners/turrets can't sit on us.
   if (!target && p.grounded && world.tick % 110 === 0) {
     jumpPressed = true;
@@ -120,14 +188,24 @@ function botInput(world: WorldState, st: BotState): PlayerInput {
   const closeShot = world.projectiles.some(
     (pr) => pr.active && !pr.fromPlayer && Math.hypot(pr.pos.x - cx, pr.pos.y - cy) < 90,
   );
-  const dash = closeShot && p.dashCooldownTicks <= 0 && p.locomotion.kind !== 'dash';
+  const panicDash = vsBoss && !core && world.projectiles.some(
+    (pr) => pr.active && !pr.fromPlayer && pr.visual !== 'parry_core'
+      && Math.hypot(pr.pos.x - cx, pr.pos.y - cy) < 44,
+  );
+  const dash = (panicDash || (!vsBoss && closeShot)) && p.dashCooldownTicks <= 0 && p.locomotion.kind !== 'dash';
 
+  // Pickups land in the spare slot and stay dormant: swap to the
+  // higher-tier weapon whenever the inactive slot outclasses the active.
+  const activeId = p.weapons[p.activeSlot];
+  const otherId = p.weapons[p.activeSlot === 0 ? 1 : 0];
+  const swapPressed = !!otherId && (!activeId || WEAPONS[otherId].tier > WEAPONS[activeId].tier);
   return inp({
     moveX, moveY,
     jumpPressed, jumpHeld,
     fireHeld: target !== null,
     dashPressed: dash,
     deflectPressed: deflect && p.deflectCooldownTicks <= 0,
+    swapPressed,
   });
 }
 

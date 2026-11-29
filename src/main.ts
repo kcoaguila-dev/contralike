@@ -1,7 +1,7 @@
 // Entry point: fixed-timestep loop, 1-4P co-op live join, 6-stage progression,
 // 6-Boss Rush, 16-bit BGM switching, Pause / Audio / Key Remap UI, and Medals.
 import { FIXED_DT, MAX_FRAME_SPIKE_MS, msToTicks } from './sim/constants';
-import { createWorld, step } from './sim/sim';
+import { createWorld, resetBossesOnRespawn, step } from './sim/sim';
 import { createPlayer } from './sim/player';
 import { STAGES, getStage } from './data/stages';
 import { DEMO_MAX_STAGE, isDemoMode, isStageUnlocked } from './config/demo';
@@ -40,6 +40,7 @@ input.padBindings = padBindings;
 const hudEl = document.getElementById('hud') as HTMLElement;
 const bannerEl = document.getElementById('banner') as HTMLElement;
 let wasBossOnCam = false;
+let prevTurrets = 0;
 /** Arcade title-bar banner: sets the text and restarts the slide-in
  *  animation; the bar fades itself out after holdMs (CSS keyframes). */
 function showBanner(text: string, holdMs = 1700): void {
@@ -338,6 +339,7 @@ function start(stageId: number, mode: DifficultyMode, rush: boolean): void {
   endEl.classList.add('hidden');
   pauseEl.classList.add('hidden');
   wasBossOnCam = false;
+  prevTurrets = 2;
   showBanner(rush ? `BOSS RUSH — ${stage.bossName}` : `STAGE ${stageId} — ${stage.name}`, 2300);
   paused = false;
   running = true;
@@ -346,6 +348,7 @@ function start(stageId: number, mode: DifficultyMode, rush: boolean): void {
 }
 
 function respawnAtCheckpoint(): void {
+  resetBossesOnRespawn(world); // Restart Checkpoint restarts the boss fight cleanly too
   const stage = getStage(world.stageId);
   for (const p of world.players) {
     p.alive = true;
@@ -557,8 +560,23 @@ function frame(now: number): void {
   if (!world.stageComplete && !world.gameOver) {
     const bossCam = renderer.isBossOnCamera(world);
     bgm.setTrack(bossCam ? 'boss' : 'stage', world.stageId);
-    if (bossCam && !wasBossOnCam) showBanner(getStage(world.stageId).bossName, 2300); // boss entry title card
+    if (bossCam && !wasBossOnCam) {
+      // Stage 6 opens shielded: the objective is the flanking turrets.
+      const shielded = world.stageId === 6 && world.enemies.some((e) => e.kind === 'citadel_turret' && e.alive);
+      showBanner(shielded ? 'DESTROY FLANK TURRETS!' : getStage(world.stageId).bossName, 2300); // boss entry title card
+    }
     wasBossOnCam = bossCam;
+    // Omega Citadel shield-shatter edge: both turrets down.
+    if (world.stageId === 6) {
+      const turrets = world.enemies.filter((e) => e.kind === 'citadel_turret' && e.alive).length;
+      if (prevTurrets > 0 && turrets === 0) {
+        const citadel = world.enemies.find((e) => e.kind === 'boss' && e.alive);
+        showBanner('CORE SHIELD DOWN!', 2000);
+        input.rumbleAll(0.85, 0.5, 380);
+        if (citadel) renderer.burst(citadel.pos.x + citadel.w / 2, citadel.pos.y + citadel.h / 2, 0x67e8f9, 16);
+      }
+      prevTurrets = turrets;
+    }
   }
 
   const alpha = Math.min(1, acc / FIXED_MS);

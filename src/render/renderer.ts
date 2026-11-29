@@ -7,6 +7,7 @@ import { getStage } from '../data/stages';
 import type { EnemyState, WorldState } from '../sim/types';
 import type { SimEvent } from '../sim/events';
 import { playerHurtbox } from '../sim/collision';
+import { diveTargetFor, laserBeamBand } from '../sim/boss';
 import type { EnemySpriteKey, SpriteName, SpriteSet, StripName } from './assets';
 
 interface Particle { g: Graphics; vx: number; vy: number; life: number; maxLife: number }
@@ -28,6 +29,7 @@ const VENT_POOL = 6;
 const JET_POOL = 18;
 const BEACON_POOL = 4;
 const POD_POOL = 4;
+const PROJFX_POOL = 56;
 const DEATH_POOL = 24;
 const PLAT_TILE_POOL = 48;
 const GHOSTS_PER_PLAYER = 5;
@@ -82,6 +84,8 @@ export class Renderer {
   private jetPool: Sprite[] = [];
   private beaconPool: Sprite[] = [];
   private podPool: Sprite[] = [];
+  private projFxPool: Sprite[] = [];
+  private coreLabel = new Text({ text: 'CORE EXPOSED!', style: { fontFamily: 'monospace', fontSize: 13, fill: 0xffc94d, fontWeight: 'bold' } });
   private pods: { x: number; y: number; ticks: number; maxTicks: number; active: boolean }[] = [];
   private deathPool: DeathAnim[] = [];
   private ghostPools = new Map<number, Ghost[]>();
@@ -156,6 +160,14 @@ export class Renderer {
       this.spriteLayer.addChild(s); this.podPool.push(s);
       this.pods.push({ x: 0, y: 0, ticks: 0, maxTicks: 34, active: false });
     }
+    // Pooled boss-overhaul projectile FX sprites (keyed on pr.visual)
+    for (let i = 0; i < PROJFX_POOL; i++) {
+      const s = new Sprite(); s.anchor.set(0.5, 0.5); s.visible = false;
+      this.spriteLayer.addChild(s); this.projFxPool.push(s);
+    }
+    this.coreLabel.anchor.set(0.5, 1);
+    this.coreLabel.visible = false;
+    this.spriteLayer.addChild(this.coreLabel);
     // Pooled multi-frame enemy/boss death explosion sprites
     for (let i = 0; i < DEATH_POOL; i++) {
       const s = new Sprite();
@@ -306,6 +318,14 @@ export class Renderer {
       d.ticks++;
     }
     this.muzzles = this.muzzles.filter((m) => --m.ticks > 0);
+    // Overheat steam rising off a boss in its punish window.
+    if (state.tick % 5 === 0) {
+      const bv = state.enemies.find((e) => e.alive && e.kind === 'boss' && e.vulnerableTicks > 0);
+      if (bv) {
+        this.dusts.push({ x: bv.pos.x + bv.w * (0.3 + 0.4 * Math.abs(Math.sin(state.tick))), y: bv.pos.y + 4, vx: 0, vy: -0.7, r: 3.5, ticks: 0, maxTicks: 22 });
+        if (this.dusts.length > 40) this.dusts.shift();
+      }
+    }
     for (const pd of this.pods) {
       if (!pd.active) continue;
       pd.ticks--;
@@ -744,10 +764,41 @@ export class Renderer {
 
     // T4 — stylized arcade projectiles (distinct silhouettes per weapon).
     this.projG.clear();
+    let pfxIdx = 0;
     for (const pr of state.projectiles) {
       if (!pr.active) continue;
       const x = pr.prevPos.x + (pr.pos.x - pr.prevPos.x) * alpha;
       const y = pr.prevPos.y + (pr.pos.y - pr.prevPos.y) * alpha;
+      // Boss-overhaul FX sprites keyed on pr.visual (vector fallback below).
+      if (pr.visual && pfxIdx < this.projFxPool.length) {
+        let ftex: Texture | null = null;
+        let rot = 0; let sx = 1; let sy = 1; let ay = y;
+        if (pr.visual === 'shockwave') {
+          const frames = this.strip('fx_shockwave');
+          ftex = frames ? frames[Math.floor(state.tick / 4) % frames.length]! : null;
+          sx = pr.vel.x < 0 ? 1 : -1; // Kazuo's crescent art faces left
+        } else if (pr.visual === 'parry_core') {
+          const frames = this.strip('fx_parry_core');
+          ftex = frames ? frames[Math.floor(state.tick / 5) % frames.length]! : null;
+          const pulse = 1 + 0.13 * Math.sin(state.tick / 3);
+          sx = pulse; sy = pulse;
+        } else if (pr.visual === 'mortar') {
+          ftex = this.tex('fx_mortar');
+          rot = state.tick / 4;
+        } else if (pr.visual === 'ice_shard') {
+          ftex = this.tex('fx_ice_shard');
+          rot = Math.atan2(pr.vel.y, pr.vel.x);
+        }
+        if (ftex) {
+          const s = this.projFxPool[pfxIdx++]!;
+          s.texture = ftex;
+          s.position.set(Math.round(x), Math.round(ay));
+          s.rotation = rot;
+          s.scale.set(sx, sy);
+          s.visible = true;
+          continue;
+        }
+      }
       const spd = Math.hypot(pr.vel.x, pr.vel.y) || 1;
       const dx = pr.vel.x / spd;
       const dy = pr.vel.y / spd;
@@ -786,8 +837,60 @@ export class Renderer {
       }
     }
 
+    for (; pfxIdx < this.projFxPool.length; pfxIdx++) this.projFxPool[pfxIdx]!.visible = false;
+
     // FX — muzzle flashes, shockwave explosion rings, and biome weather.
     this.fxG.clear();
+    // Boss overhaul: true laser beam, dive telegraph, overheat callout, Citadel shield.
+    this.coreLabel.visible = false;
+    const beamBand = laserBeamBand(state);
+    for (const e of state.enemies) {
+      if (!e.alive || e.kind !== 'boss') continue;
+      const ex = e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha;
+      const ey = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha;
+      const cxm = ex + e.w / 2;
+      const cym = ey + e.h / 2;
+      if (e.attackKind === 'laser_sweep' && e.attackTicks > 0) {
+        const x0 = e.facing < 0 ? state.camera.x - 60 : cxm;
+        const x1 = e.facing < 0 ? cxm : state.camera.x + state.camera.w + 60;
+        const bx = Math.min(x0, x1); const bw = Math.abs(x1 - x0);
+        if (e.attackTicks > 20) {
+          const a = 0.22 + 0.18 * Math.sin(state.tick * 1.4);
+          this.fxG.rect(bx, beamBand.y - 1, bw, 2).fill({ color: 0xff3355, alpha: Math.max(0.06, a) });
+        } else {
+          this.fxG.rect(bx, beamBand.y - 4, bw, 8).fill({ color: 0xff2233, alpha: 0.5 });
+          this.fxG.rect(bx, beamBand.y - 2.5, bw, 5).fill({ color: 0xff3355, alpha: 0.9 });
+          this.fxG.rect(bx, beamBand.y - 1, bw, 2).fill({ color: 0xffffff, alpha: 0.95 });
+          for (let i = 0; i < 3; i++) {
+            const jx = Math.sin(state.tick * 2.1 + i * 2.4) * 5;
+            const jy = Math.cos(state.tick * 1.7 + i * 1.9) * 4;
+            this.fxG.circle(cxm + jx, beamBand.y + jy, 2.2).fill(0xffd166);
+          }
+        }
+      }
+      if (e.attackKind === 'dive_swoop' && e.telegraphTicks > 0) {
+        const dt = diveTargetFor(state, e);
+        const tx = dt.x + e.w / 2; const ty = dt.y + e.h / 2;
+        for (let i = 0; i < 6; i++) {
+          const f0 = i / 6; const f1 = (i + 0.55) / 6;
+          this.fxG.moveTo(cxm + (tx - cxm) * f0, cym + (ty - cym) * f0)
+            .lineTo(cxm + (tx - cxm) * f1, cym + (ty - cym) * f1)
+            .stroke({ color: i % 2 === 0 ? 0xff3355 : 0x38dcf8, width: 2, alpha: 0.65 });
+        }
+      }
+      if (e.vulnerableTicks > 0) {
+        const pulse = 0.10 + 0.06 * Math.sin(state.tick / 2.5);
+        this.fxG.rect(ex - 4, ey - 4, e.w + 8, e.h + 8).fill({ color: 0xffb020, alpha: pulse });
+        this.fxG.rect(ex - 4, ey - 4, e.w + 8, e.h + 8).stroke({ color: 0xffc94d, width: 2, alpha: 0.75 });
+        this.coreLabel.visible = true;
+        this.coreLabel.position.set(Math.round(cxm), Math.round(ey - 8));
+      }
+      if (state.stageId === 6 && state.enemies.some((t2) => t2.kind === 'citadel_turret' && t2.alive)) {
+        const r = e.w / 2 + 18 + Math.sin(state.tick / 6) * 3;
+        this.fxG.circle(cxm, cym, r).stroke({ color: 0x67e8f9, width: 2.5, alpha: 0.65 });
+        this.fxG.circle(cxm, cym, r - 9).stroke({ color: 0x38dcf8, width: 1.2, alpha: 0.4 });
+      }
+    }
     // Drop pods (WP1.2): armored capsule descends onto the catch-up point.
     const podTex = this.tex('drop_pod');
     let podIdx = 0;
