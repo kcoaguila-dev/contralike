@@ -266,8 +266,10 @@ function stepCoop(world: WorldState): void {
 function stepRespawns(world: WorldState): void {
   const stage = getStage(world.stageId);
   const anyActive = world.players.some((q) => q.alive && q.locomotion.kind !== 'downed');
-  const anyDowned = world.players.some((q) => q.locomotion.kind === 'downed');
-  if (world.playerCount >= 2 && !anyActive && !anyDowned) {
+  // Co-op: with nobody active there is nobody left to revive a downed
+  // teammate or reach a checkpoint — the run is over NOW, not when the
+  // bleed-out timers happen to expire.
+  if (world.playerCount >= 2 && !anyActive) {
     if (!world.gameOver) { world.gameOver = true; world.events.push({ type: 'GAME_OVER' }); }
     return;
   }
