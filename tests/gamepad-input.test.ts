@@ -11,16 +11,17 @@ import { InputManager, P1_BINDINGS, P2_BINDINGS } from '../src/input/input';
 
 type FakeBtn = { pressed: boolean; value: number };
 function fakePad(opts: {
-  index?: number; mapping?: string;
+  index?: number; mapping?: string; id?: string;
   buttons?: Record<number, Partial<FakeBtn>>;
+  buttonCount?: number;
   axes?: number[];
 }): Gamepad {
-  const buttons: FakeBtn[] = Array.from({ length: 17 }, (_, i) => ({
+  const buttons: FakeBtn[] = Array.from({ length: opts.buttonCount ?? 17 }, (_, i) => ({
     pressed: opts.buttons?.[i]?.pressed ?? false,
     value: opts.buttons?.[i]?.value ?? (opts.buttons?.[i]?.pressed ? 1 : 0),
   }));
   return {
-    index: opts.index ?? 0,
+    index: opts.index ?? 0, id: opts.id ?? 'Wireless Controller',
     mapping: opts.mapping ?? 'standard',
     buttons, axes: opts.axes ?? [0, 0, 0, 0],
   } as unknown as Gamepad;
@@ -82,5 +83,15 @@ describe('activity-based pad claiming', () => {
     const im = managerWithPads([idle, active]);
     const [p1] = im.sample(BINDINGS, 1);
     expect(p1?.jumpPressed).toBe(true); // the ACTIVE pad claimed slot 0
+  });
+});
+
+describe('TV remote exclusion', () => {
+  it('a TV remote showing input never claims P1; the real pad does', () => {
+    const remote = fakePad({ index: 0, id: 'TV Remote', buttonCount: 8, axes: [], buttons: { 0: { pressed: true } } });
+    const ds4 = fakePad({ index: 1, buttons: { 0: { pressed: true } }, axes: [0, 0, 0, 0] });
+    const im = managerWithPads([remote, ds4]);
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.jumpPressed).toBe(true); // driven by the DS4, not the remote
   });
 });

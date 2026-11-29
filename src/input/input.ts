@@ -70,6 +70,14 @@ export class InputManager {
 
   private padSlots = new Map<number, number>(); // Gamepad.index -> player slot
 
+  /** Shape test for a real game controller: analog sticks (2+ axes)
+   *  and a full button cluster (10+). TV remotes enumerate as gamepads
+   *  on Android TV but have no sticks — they must never become a player. */
+  private static isRealGamepad(pad: Gamepad): boolean {
+    if (/remote/i.test(pad.id)) return false;
+    return pad.axes.length >= 2 && pad.buttons.length >= 10;
+  }
+
   private static padHasActivity(pad: Gamepad): boolean {
     for (let i = 0; i < pad.buttons.length; i++) if (padButton(pad, i)) return true;
     for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i] ?? 0) > 0.4) return true;
@@ -89,6 +97,7 @@ export class InputManager {
     }
     for (const pad of connected) {
       if (this.padSlots.has(pad.index)) continue;
+      if (!InputManager.isRealGamepad(pad)) continue;
       if (!InputManager.padHasActivity(pad)) continue;
       const used = new Set(this.padSlots.values());
       let slot = 0;

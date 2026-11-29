@@ -266,7 +266,8 @@ function updatePadDebug(): void {
   padDebugEl.textContent = pads.map((p) => {
     const pressed: number[] = [];
     p.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.4) pressed.push(i); });
-    return `PAD ${p.index + 1}: ${p.id.slice(0, 30)} · mapping: ${p.mapping || 'none'} · buttons: ${pressed.length ? pressed.join(',') : '—'} · stick: ${(p.axes[0] ?? 0).toFixed(1)},${(p.axes[1] ?? 0).toFixed(1)}`;
+    const ignored = /remote/i.test(p.id) || p.axes.length < 2 || p.buttons.length < 10;
+    return `PAD ${p.index + 1}: ${p.id.slice(0, 30)} · mapping: ${p.mapping || 'none'} · buttons: ${pressed.length ? pressed.join(',') : '—'} · stick: ${(p.axes[0] ?? 0).toFixed(1)},${(p.axes[1] ?? 0).toFixed(1)}${ignored ? ' · IGNORED — not a game controller' : ''}`;
   }).join('\n');
 }
 
