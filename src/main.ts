@@ -156,7 +156,7 @@ function start(stageId: number, mode: DifficultyMode, rush: boolean): void {
   paused = false;
   running = true;
   bgm.setDucked(false);
-  bgm.setTrack(rush ? 'boss' : 'stage');
+  bgm.setTrack(rush ? 'boss' : 'stage', stageId);
 }
 
 function respawnAtCheckpoint(): void {
@@ -282,7 +282,7 @@ function frame(now: number): void {
     if (desired > world.playerCount) addLatePlayers(desired);
     const inputs = input.sample(bindings, world.playerCount);
     step(world, inputs);
-    renderer.handleEvents(world.events);
+    renderer.handleEvents(world.events, world.stageId);
     renderer.stepFx(world);
     for (const ev of world.events) {
       if (ev.type === 'HIT_CONFIRMED' && ev.killed) { runKills++; renderer.burst(ev.x, ev.y, 0xff4d2e, 8); }
@@ -301,7 +301,7 @@ function frame(now: number): void {
   if (steps === 5) acc = 0;
 
   if (!world.stageComplete && !world.gameOver) {
-    bgm.setTrack(renderer.isBossOnCamera(world) ? 'boss' : 'stage');
+    bgm.setTrack(renderer.isBossOnCamera(world) ? 'boss' : 'stage', world.stageId);
   }
 
   const alpha = Math.min(1, acc / FIXED_MS);

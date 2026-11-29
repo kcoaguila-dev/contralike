@@ -1,19 +1,29 @@
 // PixiJS v8 renderer — reads sim state only, never mutates it.
-// Supports 6 tiled biome themes, moving/crumbling platforms, laser grid hazards,
+// Supports 6 custom pixel-art biome parallax + tileset themes, moving/crumbling
+// platforms, laser grid hazards, multi-frame enemy & boss action/death strips,
 // bespoke boss attack telegraphs, multi-stage explosions, and 1-4P animated sprites.
-import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Text } from 'pixi.js';
+import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { getStage } from '../data/stages';
-import type { WorldState } from '../sim/types';
+import type { EnemyState, WorldState } from '../sim/types';
 import type { SimEvent } from '../sim/events';
 import { playerHurtbox } from '../sim/collision';
-import type { SpriteName, SpriteSet, StripName } from './assets';
+import type { EnemySpriteKey, SpriteName, SpriteSet, StripName } from './assets';
 
 interface Particle { g: Graphics; vx: number; vy: number; life: number; maxLife: number }
 interface Ghost { sprite: Sprite; life: number }
 interface Muzzle { playerId: number; ticks: number }
 interface ExplosionRing { x: number; y: number; r: number; maxR: number; color: number; ticks: number; maxTicks: number }
+interface DeathAnim {
+  sprite: Sprite;
+  frames: Texture[];
+  ticks: number;
+  ticksPerFrame: number;
+  active: boolean;
+}
 
 const ENEMY_POOL = 48;
+const DEATH_POOL = 24;
+const PLAT_TILE_POOL = 48;
 const GHOSTS_PER_PLAYER = 5;
 
 const PLAYER_COLORS = [0x22d3ee, 0xff8a3c, 0x34d399, 0xf472b6] as const;
@@ -27,14 +37,27 @@ WHITE_FLASH.matrix = [
   0, 0, 0, 1, 0,
 ];
 
+function resolveEnemyKey(kind: EnemyState['kind'], stageId: number): EnemySpriteKey {
+  if (kind === 'boss' && stageId >= 2 && stageId <= 6) {
+    return `boss_${stageId}` as EnemySpriteKey;
+  }
+  return kind;
+}
+
 export class Renderer {
   readonly app = new Application();
+  private bgLayer = new Container();
+  private bgFarTile: TilingSprite | null = null;
+  private bgMidTile: TilingSprite | null = null;
   private world = new Container();
   private bgG = new Graphics();
+  private platTileLayer = new Container();
+  private platTilePool: TilingSprite[] = [];
   private platG = new Graphics();
   private entG = new Graphics();
   private ghostLayer = new Container();
   private spriteLayer = new Container();
+  private deathLayer = new Container();
   private projG = new Graphics();
   private fxG = new Graphics();
   private hudG = new Graphics();
@@ -46,15 +69,29 @@ export class Renderer {
   private sprites: SpriteSet | null = null;
   private playerSprites = new Map<number, Sprite>();
   private enemyPool: Sprite[] = [];
+  private deathPool: DeathAnim[] = [];
   private ghostPools = new Map<number, Ghost[]>();
   private ghostTimer = new Map<number, number>();
   private flashes = new Map<number, number>();
+  private enemyAttackFlash = new Map<number, number>();
+  private prevEnemyFireCd = new Map<number, number>();
   private muzzles: Muzzle[] = [];
 
   async init(el: HTMLElement): Promise<void> {
     await this.app.init({ width: 960, height: 540, background: 0x0e1013, antialias: false, resolution: 1 });
     el.appendChild(this.app.canvas);
-    this.world.addChild(this.bgG, this.platG, this.entG, this.ghostLayer, this.spriteLayer, this.projG, this.fxG);
+    this.app.stage.addChild(this.bgLayer);
+    this.world.addChild(
+      this.bgG,
+      this.platTileLayer,
+      this.platG,
+      this.entG,
+      this.ghostLayer,
+      this.spriteLayer,
+      this.deathLayer,
+      this.projG,
+      this.fxG,
+    );
     this.app.stage.addChild(this.world);
     this.app.stage.addChild(this.hudG);
     this.bossLabel.position.set(480, 10);
@@ -71,12 +108,37 @@ export class Renderer {
 
   attachSprites(set: SpriteSet): void {
     this.sprites = set;
+    // Pooled enemy sprites
     for (let i = 0; i < ENEMY_POOL; i++) {
       const s = new Sprite();
       s.anchor.set(0.5, 1);
       s.visible = false;
       this.spriteLayer.addChild(s);
       this.enemyPool.push(s);
+    }
+    // Pooled multi-frame enemy/boss death explosion sprites
+    for (let i = 0; i < DEATH_POOL; i++) {
+      const s = new Sprite();
+      s.anchor.set(0.5, 0.5);
+      s.visible = false;
+      this.deathLayer.addChild(s);
+      this.deathPool.push({ sprite: s, frames: [], ticks: 0, ticksPerFrame: 4, active: false });
+    }
+    // Screen-space 2x pixel-locked biome parallax layers
+    this.bgFarTile = new TilingSprite({ texture: Texture.EMPTY, width: 960, height: 540 });
+    this.bgFarTile.tileScale.set(2, 2);
+    this.bgFarTile.visible = false;
+    this.bgMidTile = new TilingSprite({ texture: Texture.EMPTY, width: 960, height: 540 });
+    this.bgMidTile.tileScale.set(2, 2);
+    this.bgMidTile.visible = false;
+    this.bgLayer.addChild(this.bgFarTile, this.bgMidTile);
+
+    // Pooled platform tile sprites
+    for (let i = 0; i < PLAT_TILE_POOL; i++) {
+      const ts = new TilingSprite({ texture: Texture.EMPTY, width: 32, height: 32 });
+      ts.visible = false;
+      this.platTileLayer.addChild(ts);
+      this.platTilePool.push(ts);
     }
   }
 
@@ -86,6 +148,35 @@ export class Renderer {
 
   private strip(name: StripName) {
     return this.sprites ? this.sprites.strips[name] : null;
+  }
+
+  private enemyAnimStrip(key: EnemySpriteKey): Texture[] | null {
+    return this.sprites ? this.sprites.enemyAnim[key] : null;
+  }
+
+  private enemyDeathStrip(key: EnemySpriteKey): Texture[] | null {
+    return this.sprites ? this.sprites.enemyDeath[key] : null;
+  }
+
+  private spawnDeathStrip(kind: string, x: number, y: number, stageId: number): void {
+    const validKind = kind as EnemyState['kind'];
+    const key = resolveEnemyKey(validKind, stageId);
+    const frames = this.enemyDeathStrip(key) ?? this.enemyDeathStrip('runner');
+    if (!frames || frames.length === 0) return;
+    const slot = this.deathPool.find((d) => !d.active);
+    if (!slot) return;
+    const isBoss = kind === 'boss' || kind === 'miniboss';
+    slot.active = true;
+    slot.frames = frames;
+    slot.ticks = 0;
+    slot.ticksPerFrame = isBoss ? 8 : 4;
+    slot.sprite.texture = frames[0]!;
+    slot.sprite.position.set(Math.round(x), Math.round(y));
+    slot.sprite.alpha = 1;
+    slot.sprite.visible = true;
+    if (isBoss) {
+      this.rings.push({ x, y, r: 8, maxR: 82, color: 0xffd166, ticks: 26, maxTicks: 26 });
+    }
   }
 
   private playerSprite(id: number): Sprite | null {
@@ -123,13 +214,15 @@ export class Renderer {
     return false;
   }
 
-  handleEvents(events: SimEvent[]): void {
+  handleEvents(events: SimEvent[], stageId = 1): void {
     for (const ev of events) {
       if (ev.type === 'HIT_CONFIRMED') {
         this.flashes.set(ev.enemyId, 2);
         if (ev.killed) {
           this.rings.push({ x: ev.x, y: ev.y, r: 4, maxR: 34, color: 0xff8a3c, ticks: 14, maxTicks: 14 });
         }
+      } else if (ev.type === 'ENEMY_DOWN') {
+        this.spawnDeathStrip(ev.kind, ev.x, ev.y, stageId);
       } else if (ev.type === 'WEAPON_FIRE') {
         if (ev.weapon !== 'enemy') this.muzzles.push({ playerId: ev.playerId, ticks: 3 });
       } else if (ev.type === 'PARRY_DEFLECT') {
@@ -141,6 +234,33 @@ export class Renderer {
   stepFx(state: WorldState): void {
     for (const [id, ticks] of this.flashes) {
       if (ticks <= 1) this.flashes.delete(id); else this.flashes.set(id, ticks - 1);
+    }
+    for (const [id, ticks] of this.enemyAttackFlash) {
+      if (ticks <= 1) this.enemyAttackFlash.delete(id); else this.enemyAttackFlash.set(id, ticks - 1);
+    }
+    // Detect enemy fire cooldown resets to trigger recoil/attack frames without mutating sim.
+    for (const e of state.enemies) {
+      if (!e.alive) {
+        this.prevEnemyFireCd.delete(e.id);
+        continue;
+      }
+      const prev = this.prevEnemyFireCd.get(e.id) ?? 0;
+      if (e.fireCooldownTicks > prev + 4) {
+        this.enemyAttackFlash.set(e.id, 9);
+      }
+      this.prevEnemyFireCd.set(e.id, e.fireCooldownTicks);
+    }
+    // Advance pooled death animation strips.
+    for (const d of this.deathPool) {
+      if (!d.active) continue;
+      const frameIdx = Math.floor(d.ticks / d.ticksPerFrame);
+      if (frameIdx >= d.frames.length) {
+        d.active = false;
+        d.sprite.visible = false;
+        continue;
+      }
+      d.sprite.texture = d.frames[frameIdx]!;
+      d.ticks++;
     }
     this.muzzles = this.muzzles.filter((m) => --m.ticks > 0);
     this.rings = this.rings.filter((rg) => {
@@ -199,6 +319,27 @@ export class Renderer {
     }
   }
 
+  private pickEnemyTexture(e: EnemyState, state: WorldState): Texture | null {
+    const key = resolveEnemyKey(e.kind, state.stageId);
+    const anim = this.enemyAnimStrip(key);
+    if (!anim || anim.length < 4) {
+      return this.tex(key) ?? this.tex(e.kind);
+    }
+    // Frame 0: base, Frame 1: move/ready, Frame 2: telegraph/charge, Frame 3: active attack/recoil
+    if (e.telegraphTicks > 0) {
+      const peak = e.telegraphTicks <= 6 && state.tick % 4 < 2;
+      return anim[peak ? 3 : 2]!;
+    }
+    const firing = (this.enemyAttackFlash.get(e.id) ?? 0) > 0;
+    const bossAttacking = (e.kind === 'boss' || e.kind === 'miniboss') && e.attackKind !== 'idle';
+    if (firing || bossAttacking) {
+      return anim[bossAttacking && state.tick % 8 >= 4 ? 2 : 3]!;
+    }
+    const moving = Math.abs(e.vel.x) > 0.15 || Math.abs(e.vel.y) > 0.15 || e.kind === 'jetpack_drone';
+    const cadence = moving ? 8 : 22;
+    return anim[Math.floor((state.tick + e.id * 5) / cadence) % 2]!;
+  }
+
   draw(state: WorldState, alpha: number): void {
     if (!this.ready) return;
     const stage = getStage(state.stageId);
@@ -210,52 +351,108 @@ export class Renderer {
     const shakeY = state.shakeTicks > 0 ? (Math.random() - 0.5) * 4 : 0;
     this.world.position.set(-camX + shake, shakeY);
 
-    // T1 — biome-themed parallax background.
+    const biome = this.sprites?.biomes[state.stageId];
+
+    // T1 — custom pixel-art biome parallax layers (procedural fallback if missing).
     this.bgG.clear();
-    this.bgG.rect(camX - 20, -20, 1000, 580).fill(th.sky);
-    for (let layer = 0; layer < 2; layer++) {
-      const par = layer === 0 ? 0.3 : 0.6;
-      const col = layer === 0 ? th.bgFar : th.bgMid;
-      const off = (camX * par) % 220;
-      for (let x = -1; x < 6; x++) {
-        const bx = camX + x * 220 - off + layer * 60;
-        const h = 150 + layer * 60 + ((x * 37 + layer * 91 + state.stageId * 19) % 70);
-        this.bgG.rect(bx, 480 - h, 150, h).fill(col);
-        if (layer === 1 && x % 2 === 0) {
-          const top = 480 - h - 64;
-          this.bgG.rect(bx + 66, top, 7, 480 - h - top).fill(col);
-          this.bgG.rect(bx - 8, top, 210, 6).fill(col);
-          this.bgG.rect(bx + 150, top + 6, 2, 44).fill(col);
-          this.bgG.rect(bx + 144, top + 50, 14, 10).fill(col);
+    if (biome?.bgFar && this.bgFarTile && this.bgMidTile) {
+      this.bgFarTile.texture = biome.bgFar;
+      this.bgFarTile.tilePosition.set(-Math.round(camX * 0.2), 0);
+      this.bgFarTile.position.set(shake * 0.3, shakeY * 0.3);
+      this.bgFarTile.visible = true;
+
+      if (biome.bgMid) {
+        this.bgMidTile.texture = biome.bgMid;
+        this.bgMidTile.tilePosition.set(-Math.round(camX * 0.5), 0);
+        this.bgMidTile.position.set(shake * 0.6, shakeY * 0.6);
+        this.bgMidTile.visible = true;
+      } else {
+        this.bgMidTile.visible = false;
+      }
+    } else {
+      if (this.bgFarTile) this.bgFarTile.visible = false;
+      if (this.bgMidTile) this.bgMidTile.visible = false;
+      this.bgG.rect(camX - 20, -20, 1000, 580).fill(th.sky);
+      for (let layer = 0; layer < 2; layer++) {
+        const par = layer === 0 ? 0.3 : 0.6;
+        const col = layer === 0 ? th.bgFar : th.bgMid;
+        const off = (camX * par) % 220;
+        for (let x = -1; x < 6; x++) {
+          const bx = camX + x * 220 - off + layer * 60;
+          const h = 150 + layer * 60 + ((x * 37 + layer * 91 + state.stageId * 19) % 70);
+          this.bgG.rect(bx, 480 - h, 150, h).fill(col);
         }
       }
     }
-    const girderOff = (camX * 0.3) % 120;
-    for (let x = -1; x < 10; x++) {
-      const gx = camX + x * 120 - girderOff;
-      this.bgG.rect(gx, 64, 120, 5).fill(th.bgFar);
-      this.bgG.moveTo(gx, 69).lineTo(gx + 40, 92).stroke({ color: th.bgFar, width: 4 });
-      this.bgG.moveTo(gx + 40, 92).lineTo(gx + 80, 69).stroke({ color: th.bgFar, width: 4 });
-    }
 
-    // T2 — tiled biome platforms (rivets, moving hazard stripes, crumbling jitter).
+    // T2 — custom biome tileset platforms (with procedural fallback).
     this.platG.clear();
+    let tileIdx = 0;
+    const biomeTiles = biome?.tiles ?? null;
     for (const pl of state.platforms) {
       if (pl.crumble?.state === 'gone') continue;
       const r = pl.rect;
+      if (r.x + r.w < camX - 64 || r.x > camX + state.camera.w + 64) continue;
       const jx = pl.crumble?.state === 'shaking' ? (state.tick % 2 === 0 ? -2 : 2) : 0;
       const rx = r.x + jx;
-      this.platG.rect(rx, r.y, r.w, r.h).fill(pl.oneWay ? th.platOneWay : th.platSolid);
-      const topCol = pl.crumble?.state === 'shaking' ? 0xfbbf24 : pl.motion ? 0xf59e0b : pl.oneWay ? th.edgeOneWay : th.edgeSolid;
-      this.platG.rect(rx, r.y, r.w, 3).fill(topCol);
-      this.platG.rect(rx, r.y + 3, r.w, 1).fill(0x10151d);
-      // Tile seams & rivet accents along visible platforms.
-      const startTile = Math.max(rx, Math.floor((camX - 40) / 32) * 32);
-      const endTile = Math.min(rx + r.w, camX + state.camera.w + 40);
-      for (let tx = startTile; tx < endTile; tx += 32) {
-        this.platG.rect(tx, r.y + 4, 1, Math.min(r.h - 4, 18)).fill({ color: 0x0a0d12, alpha: 0.45 });
-        this.platG.rect(tx + 6, r.y + 7, 3, 2).fill({ color: topCol, alpha: 0.35 });
+
+      if (biomeTiles && tileIdx < this.platTilePool.length - 1) {
+        if (pl.oneWay) {
+          const ts = this.platTilePool[tileIdx++]!;
+          ts.texture = pl.crumble?.state === 'shaking'
+            ? biomeTiles.crumble
+            : pl.motion
+              ? biomeTiles.moving
+              : biomeTiles.oneWay;
+          ts.position.set(Math.round(rx), Math.round(r.y));
+          ts.width = r.w;
+          ts.height = Math.min(r.h, 14);
+          ts.tilePosition.set(0, 0);
+          ts.visible = true;
+        } else if (r.w <= 64 && r.h <= 64) {
+          // Solid biome crate / cover block
+          const ts = this.platTilePool[tileIdx++]!;
+          ts.texture = biomeTiles.crate;
+          ts.position.set(Math.round(rx), Math.round(r.y));
+          ts.width = r.w;
+          ts.height = r.h;
+          ts.tilePosition.set(0, 0);
+          ts.visible = true;
+        } else {
+          // Wide solid ground: clamp to camera viewport for fast crisp tiling
+          const visStart = Math.max(rx, Math.floor((camX - 32) / 32) * 32);
+          const visEnd = Math.min(rx + r.w, camX + state.camera.w + 64);
+          const visW = Math.max(0, visEnd - visStart);
+          if (visW > 0) {
+            const topH = Math.min(32, r.h);
+            const tsTop = this.platTilePool[tileIdx++]!;
+            tsTop.texture = biomeTiles.groundTop;
+            tsTop.position.set(Math.round(visStart), Math.round(r.y));
+            tsTop.width = visW;
+            tsTop.height = topH;
+            tsTop.tilePosition.set(-((visStart % 32) + 32) % 32, 0);
+            tsTop.visible = true;
+
+            if (r.h > 32 && tileIdx < this.platTilePool.length) {
+              const tsFill = this.platTilePool[tileIdx++]!;
+              tsFill.texture = biomeTiles.groundFill;
+              tsFill.position.set(Math.round(visStart), Math.round(r.y + 32));
+              tsFill.width = visW;
+              tsFill.height = r.h - 32;
+              tsFill.tilePosition.set(-((visStart % 32) + 32) % 32, 0);
+              tsFill.visible = true;
+            }
+          }
+        }
+      } else {
+        this.platG.rect(rx, r.y, r.w, r.h).fill(pl.oneWay ? th.platOneWay : th.platSolid);
+        const topCol = pl.crumble?.state === 'shaking' ? 0xfbbf24 : pl.motion ? 0xf59e0b : pl.oneWay ? th.edgeOneWay : th.edgeSolid;
+        this.platG.rect(rx, r.y, r.w, 3).fill(topCol);
+        this.platG.rect(rx, r.y + 3, r.w, 1).fill(0x10151d);
       }
+    }
+    for (let i = tileIdx; i < this.platTilePool.length; i++) {
+      this.platTilePool[i]!.visible = false;
     }
 
     // Hazards (timed laser grids) + pickups + telegraphs.
@@ -300,7 +497,6 @@ export class Renderer {
             .stroke({ color: 0xff2222, width: 1, alpha: 0.65 });
         }
       }
-      // Bespoke boss attack telegraphs (fair visual tells).
       if (e.kind === 'boss' && e.telegraphTicks > 0) {
         if (e.attackKind === 'claw_slam') {
           this.entG.rect(camX, e.pos.y + e.h - 14, state.camera.w, 6).fill({ color: 0xff4d2e, alpha: 0.35 });
@@ -314,13 +510,12 @@ export class Renderer {
       }
     }
 
-    // T3 — enemies.
+    // T3 — enemies & bosses with multi-frame state-driven action strips.
     let poolIdx = 0;
     for (const e of state.enemies) {
       const x = e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha;
       const y = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha;
-      const bossKey = e.kind === 'boss' && state.stageId >= 2 ? (`boss_${state.stageId}` as SpriteName) : e.kind;
-      const t = this.tex(bossKey) ?? this.tex(e.kind);
+      const t = this.pickEnemyTexture(e, state);
       if (t && e.alive && poolIdx < this.enemyPool.length) {
         const s = this.enemyPool[poolIdx++]!;
         s.texture = t;
@@ -330,7 +525,7 @@ export class Renderer {
         const flash = (this.flashes.get(e.id) ?? 0) > 0;
         s.filters = flash ? [WHITE_FLASH] : null;
         s.alpha = 1;
-      } else if (!t) {
+      } else if (!t && e.alive) {
         this.entG.rect(x, y, e.w, e.h).fill(0xf87171);
       }
       if ((e.kind === 'boss' || e.kind === 'miniboss') && e.alive) {
@@ -358,7 +553,7 @@ export class Renderer {
       if (id >= state.players.length) sp.visible = false;
     }
 
-    // T3 — players (1-4P) with real 6-frame run & 2-frame jump strips.
+    // T3 — players (1-4P) with run & jump strips.
     for (const p of state.players) {
       const s = this.playerSprite(p.id);
       const x = p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha;
@@ -374,7 +569,7 @@ export class Renderer {
         const runStrip = this.strip(p.id === 1 ? 'p2_run' : 'p1_run');
         const jumpStrip = this.strip(p.id === 1 ? 'p2_jump' : 'p1_jump');
         const feetX = Math.round(x + 16);
-        let feetY = Math.round(y + 48);
+        const feetY = Math.round(y + 48);
         let scaleY = 1;
         let rotation = 0;
         if (p.locomotion.kind === 'run' && runStrip) {
