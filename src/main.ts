@@ -127,10 +127,22 @@ const PAD_BUTTON_NAMES: Record<number, string> = {
   0: '✕ / A', 1: '○ / B', 2: '□ / X', 3: '△ / Y', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2',
   8: 'SHARE', 9: 'OPTIONS', 10: 'L3', 11: 'R3', 12: 'D-PAD ↑', 13: 'D-PAD ↓', 14: 'D-PAD ←', 15: 'D-PAD →', 16: 'PS', 17: 'TOUCHPAD',
 };
+function refreshPadDiagram(): void {
+  const byIndex = new Map<number, string>();
+  for (const [key, label] of PAD_BIND_LABELS) byIndex.set(padBindings[key], label);
+  if (padBindings.fire !== 7) byIndex.set(7, 'FIRE ALT');
+  const names: Record<number, string> = { 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2' };
+  for (let i = 0; i <= 7; i++) {
+    const el = document.getElementById(`dg-l${i}`);
+    if (el) el.textContent = byIndex.get(i) ?? names[i] ?? '—';
+  }
+}
+
 let padCaptureActive = false;
 const padBindGrid = document.getElementById('padBindGrid') as HTMLElement | null;
 
 function renderPadBindGrid(): void {
+  refreshPadDiagram();
   if (!padBindGrid) return;
   padBindGrid.innerHTML = '';
   for (const [key, label] of PAD_BIND_LABELS) {
@@ -359,6 +371,18 @@ function updatePadDebug(): void {
     padDebugEl.textContent = 'No gamepad detected — press any button on the pad.';
     return;
   }
+  const real = pads.find((p) => !/remote/i.test(p.id) && p.axes.length >= 4 && p.buttons.length >= 10);
+  document.querySelectorAll('[data-dg]').forEach((el) => {
+    const idx = Number(el.getAttribute('data-dg'));
+    el.classList.toggle('on', !!real && padButton(real, idx));
+  });
+  const dpad = document.getElementById('dg-dpad');
+  if (dpad) {
+    const on = !!real && [12, 13, 14, 15].some((i) => padButton(real, i));
+    dpad.querySelectorAll('.dg-btn').forEach((r) => r.classList.toggle('on', on));
+  }
+  const stick = document.getElementById('dg-stick');
+  if (stick && real) stick.classList.toggle('on', Math.abs(real.axes[0] ?? 0) > 0.4 || Math.abs(real.axes[1] ?? 0) > 0.4);
   padDebugEl.textContent = pads.map((p) => {
     const pressed: number[] = [];
     p.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.4) pressed.push(i); });

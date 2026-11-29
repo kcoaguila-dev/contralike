@@ -79,6 +79,11 @@
   .slider-row input[type=range] { width: 145px; accent-color: #22d3ee; }
   .bind-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
   .pad-focus { outline: 3px solid #ffe066 !important; outline-offset: 2px; }
+  .dg-btn { fill: #141a24; stroke: #475569; stroke-width: 2; }
+  .dg-btn.on { fill: #0e7490; stroke: #ffe066; }
+  .dg-sym { fill: #e2e8f0; font-size: 13px; text-anchor: middle; dominant-baseline: central; }
+  .dg-label { fill: #9ba5b4; font-size: 8px; font-family: var(--px-font); }
+  .dg-cap { fill: #e2e8f0; font-size: 9px; font-family: var(--px-font); text-anchor: middle; }
   .bind-btn {
     background: #0e1013 !important; border: 1px solid #475569 !important; box-shadow: none !important;
     padding: 5px 7px !important; font-family: var(--mono-font) !important; font-size: 16px !important;
@@ -152,9 +157,47 @@
     </div>
     <div class="menu-box" style="margin-top:10px;width:100%;max-width:760px">
       <h3>GAMEPAD BINDINGS (CLICK, THEN PRESS A PAD BUTTON)</h3>
-      <div id="padBindGrid" class="bind-grid"></div>
-      <div class="btn-row" style="justify-content:flex-start;margin-top:8px">
-        <button id="resetPadBindsBtn" class="alt">RESET PAD DEFAULTS</button>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+        <div style="flex:1;min-width:250px">
+          <div id="padBindGrid" class="bind-grid"></div>
+          <div class="btn-row" style="justify-content:flex-start;margin-top:8px">
+            <button id="resetPadBindsBtn" class="alt">RESET PAD DEFAULTS</button>
+          </div>
+        </div>
+        <svg viewBox="0 0 360 200" style="width:340px;max-width:100%" role="img" aria-label="Controller map">
+          <rect x="52" y="16" width="64" height="13" rx="5" class="dg-btn" data-dg="6" />
+          <rect x="244" y="16" width="64" height="13" rx="5" class="dg-btn" data-dg="7" />
+          <text x="84" y="11" class="dg-label" text-anchor="middle" id="dg-l6">L2</text>
+          <text x="276" y="11" class="dg-label" text-anchor="middle" id="dg-l7">R2</text>
+          <rect x="52" y="34" width="64" height="16" rx="6" class="dg-btn" data-dg="4" />
+          <rect x="244" y="34" width="64" height="16" rx="6" class="dg-btn" data-dg="5" />
+          <text x="84" y="45" class="dg-cap" id="dg-t4">L1</text>
+          <text x="276" y="45" class="dg-cap" id="dg-t5">R1</text>
+          <text x="84" y="62" class="dg-label" text-anchor="middle" id="dg-l4">AIM LOCK</text>
+          <text x="276" y="62" class="dg-label" text-anchor="middle" id="dg-l5">SWAP</text>
+          <rect x="20" y="52" width="320" height="118" rx="56" style="fill:#1b2434;stroke:#475569;stroke-width:2" />
+          <rect x="150" y="60" width="60" height="17" rx="3" class="dg-btn" data-dg="17" />
+          <circle cx="138" cy="86" r="6" class="dg-btn" data-dg="8" />
+          <circle cx="222" cy="86" r="6" class="dg-btn" data-dg="9" />
+          <text x="180" y="93" class="dg-label" text-anchor="middle">PAUSE = OPTIONS</text>
+          <g id="dg-dpad">
+            <rect x="88" y="82" width="14" height="42" rx="3" class="dg-btn" />
+            <rect x="74" y="96" width="42" height="14" rx="3" class="dg-btn" />
+          </g>
+          <text x="95" y="140" class="dg-label" text-anchor="middle">MOVE</text>
+          <circle cx="152" cy="128" r="17" class="dg-btn" id="dg-stick" />
+          <text x="152" y="162" class="dg-label" text-anchor="middle">MOVE</text>
+          <circle cx="216" cy="128" r="17" class="dg-btn" />
+          <circle cx="180" cy="152" r="7" class="dg-btn" data-dg="16" />
+          <circle cx="298" cy="76" r="13" class="dg-btn" data-dg="3" /><text x="298" y="77" class="dg-sym">△</text>
+          <circle cx="324" cy="102" r="13" class="dg-btn" data-dg="1" /><text x="324" y="103" class="dg-sym">○</text>
+          <circle cx="298" cy="128" r="13" class="dg-btn" data-dg="0" /><text x="298" y="129" class="dg-sym">✕</text>
+          <circle cx="272" cy="102" r="13" class="dg-btn" data-dg="2" /><text x="272" y="103" class="dg-sym">□</text>
+          <text x="298" y="58" class="dg-label" text-anchor="middle" id="dg-l3">DEFLECT</text>
+          <text x="343" y="106" class="dg-label" id="dg-l1">DASH</text>
+          <text x="298" y="158" class="dg-label" text-anchor="middle" id="dg-l0">JUMP</text>
+          <text x="253" y="106" class="dg-label" text-anchor="end" id="dg-l2">FIRE</text>
+        </svg>
       </div>
     </div>
     <div class="menu-box" style="margin-top:10px;width:100%;max-width:760px">
