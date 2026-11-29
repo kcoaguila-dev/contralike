@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CONTRALIKE — Steel Run</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0e1013; color: #f5f7fa; font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+  header { width: 960px; max-width: 96vw; display: flex; justify-content: space-between; align-items: baseline; padding: 14px 4px 8px; }
+  h1 { font-size: 22px; letter-spacing: .14em; margin: 0; }
+  h1 span { color: #ff4d2e; }
+  #hud { width: 960px; max-width: 96vw; display: flex; gap: 18px; flex-wrap: wrap; padding: 6px 4px 10px; font-family: ui-monospace, monospace; font-size: 13px; color: #d4dae3; }
+  #hud b { color: #67e8f9; font-weight: 600; }
+  #hud .p2 b { color: #ff8a3c; }
+  #stage { position: relative; width: 960px; max-width: 96vw; }
+  canvas { width: 100%; height: auto; display: block; border: 1px solid #262c36; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(10,12,16,.82); text-align: center; padding: 24px; }
+  .overlay h2 { font-size: 40px; letter-spacing: .12em; margin: 0 0 8px; }
+  .overlay p { color: #9ba5b4; max-width: 56ch; line-height: 1.55; margin: 4px 0; }
+  .overlay button { margin-top: 14px; background: #ff4d2e; color: #fff; border: 0; padding: 11px 26px; font-size: 15px; letter-spacing: .08em; cursor: pointer; }
+  .overlay button.alt { background: #232f42; margin-left: 8px; }
+  .hidden { display: none !important; }
+  footer { width: 960px; max-width: 96vw; padding: 10px 4px 26px; color: #9ba5b4; font-size: 12.5px; line-height: 1.7; font-family: ui-monospace, monospace; }
+  #banner { width: 960px; max-width: 96vw; min-height: 20px; text-align: center; color: #ffe066; font-family: ui-monospace, monospace; font-size: 13px; padding: 2px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CONTRA<span>LIKE</span></h1>
+  <div id="modeLabel" style="font-family:ui-monospace,monospace;font-size:12px;color:#9ba5b4">STANDARD · 3 HP</div>
+</header>
+<div id="hud"></div>
+<div id="banner"></div>
+<div id="stage">
+  <div id="game"></div>
+  <div id="title" class="overlay">
+    <h2>STEEL RUN</h2>
+    <p>Stage 1 — Crimson Dockyard. Run right, clear the harbour guardian, then face the Leviathan.</p>
+    <p><b>P1</b> WASD move · Space jump · J fire · K dash (i-frames) · L deflect bullets · I aim-lock · U swap weapon<br/>
+    <b>P2</b> press <b>Enter</b> to join — Arrows + Numpad 0/1/2/3. Downed partners revive: stand close for 1.5s.</p>
+    <div>
+      <button id="startBtn">START — STANDARD</button>
+      <button id="classicBtn" class="alt">CLASSIC 1-HIT</button>
+      <button id="bossRushBtn" class="alt">BOSS RUSH</button>
+    </div>
+  </div>
+  <div id="endcard" class="overlay hidden">
+    <h2 id="endTitle">STAGE CLEAR</h2>
+    <p id="endText"></p>
+    <div><button id="againBtn">PLAY AGAIN</button></div>
+  </div>
+</div>
+<footer>
+  Fixed 60 Hz deterministic sim · forgiving 12×22 core hurtbox · 100 ms jump buffer / 85 ms coyote · enemies cannot fire until 300 ms on-screen · melee deflect runs on its own cooldown · death drops one weapon tier, never to zero.
+</footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
