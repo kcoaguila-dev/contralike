@@ -15,6 +15,7 @@ export function createEnemy(
   y: number,
   playerCount: number,
   bossHpBonus = 0,
+  form = 1,
 ): EnemyState {
   const scaleIdx = Math.max(0, Math.min(3, playerCount - 1));
   const bossScale = TUNING.bossHpScaleByPlayers[scaleIdx] ?? 1;
@@ -30,12 +31,13 @@ export function createEnemy(
     boss: { w: 110, h: 110, hp: Math.round((TUNING.bossHp1P + bossHpBonus) * bossScale), armored: true },
   };
   const d = base[kind];
+  if (kind === 'miniboss' && form >= 2) { d.hp = Math.round(d.hp * 1.35); }
   return {
     id, kind, pos: { x, y }, prevPos: { x, y }, vel: { x: 0, y: 0 },
     w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, alive: true, facing: -1,
     fireCooldownTicks: 30 + id * 7, visibleTicks: 0, telegraphTicks: 0,
     phase: 1, phaseTicks: 0, attackKind: 'idle', attackTicks: 0, attackCycle: 0,
-    spawnX: x, spawnY: y, armored: d.armored,
+    spawnX: x, spawnY: y, armored: d.armored, form,
   };
 }
 
@@ -65,6 +67,91 @@ function fireAt(world: WorldState, e: EnemyState, target: PlayerState, speed: nu
       x: ex, y: ey, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
       damage: 1, fromPlayer: false, ownerId: e.id, weapon: 'enemy', lifeTicks: 300,
     });
+  }
+}
+
+
+/** Miniboss identity rotates by stage so the mid-stage fight is never the
+ *  same six times: hover gunner (S1/S4), ground charger (S2/S5), spiral
+ *  sentry (S3/S6). Repeats are transformed, not copied: S4's hover mixes
+ *  mortar arcs in phase 2, S5's charger is faster with a shorter temper,
+ *  and S3's sentry returns as a form-2 rematch later in the same stage. */
+export function minibossVariant(stageId: number): 'hover' | 'charger' | 'sentry' {
+  if (stageId === 2 || stageId === 5) return 'charger';
+  if (stageId === 3 || stageId === 6) return 'sentry';
+  return 'hover';
+}
+
+function stepMiniboss(world: WorldState, e: EnemyState, target: PlayerState, mayFire: boolean): void {
+  const variant = minibossVariant(world.stageId);
+  if (variant === 'charger') {
+    if (e.attackKind === 'mb_charge') {
+      e.attackTicks--;
+      if (e.attackTicks > 26) {
+        e.telegraphTicks = e.attackTicks - 26; // rearing back: the fair tell
+      } else {
+        e.telegraphTicks = 0;
+        const speed = 6.2 + (world.stageId === 5 ? 0.9 : 0) + e.phase * 0.5;
+        e.pos.x += e.facing * speed;
+        e.pos.x = Math.max(30, Math.min(e.spawnX + 140, e.pos.x));
+      }
+      if (e.attackTicks <= 0) {
+        e.attackKind = 'idle';
+        e.fireCooldownTicks = world.stageId === 5 ? 78 : 120;
+      }
+      return;
+    }
+    const dx = (target.pos.x + 16) - (e.pos.x + e.w / 2);
+    e.facing = dx < 0 ? -1 : 1;
+    if (Math.abs(dx) > 90) e.pos.x += Math.sign(dx) * 0.55;
+    if (mayFire && e.fireCooldownTicks <= 0) {
+      if (e.attackCycle % 2 === 1) {
+        e.attackKind = 'mb_charge'; e.attackTicks = 50; e.attackCycle++;
+      } else {
+        fireAt(world, e, target, 315, 3, 0.12);
+        e.attackCycle++;
+        e.fireCooldownTicks = 85;
+      }
+    }
+    return;
+  }
+  if (variant === 'sentry') {
+    // Stationary core with rotating spiral fire; phase 2 calls in runners.
+    if (e.phase === 2 && e.attackCycle === 0) {
+      e.attackCycle = 1;
+      world.enemies.push(createEnemy(900 + world.tick, 'runner', e.pos.x - 140, 444, world.playerCount));
+      world.enemies.push(createEnemy(901 + world.tick, 'runner', e.pos.x + e.w + 70, 444, world.playerCount));
+    }
+    const interval = e.form >= 2 ? 7 : 9;
+    if (mayFire && world.tick % interval === 0) {
+      const ex = e.pos.x + e.w / 2; const ey = e.pos.y + e.h / 2;
+      const baseA = world.tick * 0.13 + e.id;
+      const shots = e.form >= 2 ? 3 : 2;
+      for (let i = 0; i < shots; i++) {
+        const ang = baseA + (i / shots) * Math.PI * 2;
+        spawnProjectile(world.projectiles, {
+          x: ex, y: ey, vx: Math.cos(ang) * 235, vy: Math.sin(ang) * 235,
+          damage: 1, fromPlayer: false, ownerId: e.id, weapon: 'enemy', lifeTicks: 240,
+        });
+      }
+    }
+    return;
+  }
+  // hover (original gunner): drift + aimed volleys; S4 phase 2 mixes mortars.
+  e.pos.x = e.spawnX + Math.sin(world.tick / 55 + e.id) * 26;
+  if (mayFire && e.fireCooldownTicks <= 0) {
+    if (world.stageId === 4 && e.phase === 2 && e.attackCycle % 2 === 1) {
+      for (let i = 0; i < 3; i++) {
+        spawnProjectile(world.projectiles, {
+          x: e.pos.x + e.w / 2, y: e.pos.y + 10, vx: -120 - i * 70, vy: -500 - (i % 2) * 70,
+          damage: 1, fromPlayer: false, ownerId: e.id, weapon: 'enemy', gravityScale: 0.55, lifeTicks: 260,
+        });
+      }
+    } else {
+      fireAt(world, e, target, 315, bossVolleyCount(e), 0.1);
+    }
+    e.attackCycle++;
+    e.fireCooldownTicks = bossVolleyTicks(e);
   }
 }
 
@@ -161,11 +248,7 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
       break;
     }
     case 'miniboss': {
-      e.pos.x = e.spawnX + Math.sin(world.tick / 55 + e.id) * 26;
-      if (mayFire && e.fireCooldownTicks <= 0) {
-        fireAt(world, e, target, 315, bossVolleyCount(e), 0.1);
-        e.fireCooldownTicks = bossVolleyTicks(e);
-      }
+      stepMiniboss(world, e, target, mayFire);
       break;
     }
     case 'boss': {

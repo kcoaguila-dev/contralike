@@ -29,7 +29,7 @@ export interface StageTheme {
 }
 
 export interface HazardSpawn {
-  readonly kind: 'laser_grid';
+  readonly kind: 'laser_grid' | 'flame_vent';
   readonly rect: Aabb;
   readonly periodTicks: number;
   readonly activeTicks: number;
@@ -128,7 +128,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 3,
     name: 'SUB-ZERO RELAY',
-    subtitle: 'Crumbling ice bridges, aerial drones, and the swooping Cryo Valkyrie.',
+    subtitle: 'Crumbling ice bridges, aerial drones, and the swooping Cryo Valkyrie. The Frost Aegis returns — transformed.',
     minibossName: 'FROST AEGIS',
     bossName: 'CRYO VALKYRIE',
     length: 4500,
@@ -157,6 +157,7 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'sniper', x: 2240, y: G - 44 },
       { kind: 'miniboss', x: 2800, y: G - 84 },
       { kind: 'jetpack_drone', x: 3140, y: 210 },
+      { kind: 'miniboss', x: 3560, y: G - 84, form: 2 },
       { kind: 'boss', x: 4020, y: G - 110 },
     ],
     pickups: [
@@ -176,7 +177,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 4,
     name: 'SLAG FOUNDRY',
-    subtitle: 'Vertical smelter lifts, flamethrower squads, and the Forge Colossus.',
+    subtitle: 'Timed flame vents, smelter lifts, and the Forge Colossus. A new weapon debuts here: FLAME.',
     minibossName: 'CRUCIBLE MECH',
     bossName: 'FORGE COLOSSUS',
     length: 4600,
@@ -195,6 +196,12 @@ export const STAGES: readonly StageDef[] = [
       { rect: { x: 1680, y: 432, w: 48, h: 48 }, oneWay: false },
       { rect: { x: 3680, y: 432, w: 48, h: 48 }, oneWay: false },
     ],
+    hazards: [
+      { kind: 'flame_vent', rect: { x: 700, y: 330, w: 34, h: 150 }, periodTicks: 170, activeTicks: 55, phaseOffset: 0 },
+      { kind: 'flame_vent', rect: { x: 1980, y: 330, w: 34, h: 150 }, periodTicks: 170, activeTicks: 55, phaseOffset: 85 },
+      { kind: 'flame_vent', rect: { x: 2620, y: 330, w: 34, h: 150 }, periodTicks: 160, activeTicks: 50, phaseOffset: 40 },
+      { kind: 'flame_vent', rect: { x: 3380, y: 330, w: 34, h: 150 }, periodTicks: 170, activeTicks: 55, phaseOffset: 110 },
+    ],
     enemies: [
       { kind: 'flamethrower', x: 820, y: G - 46 },
       { kind: 'turret', x: 1140, y: 312 - 30 },
@@ -211,6 +218,7 @@ export const STAGES: readonly StageDef[] = [
       { weapon: 'arc', x: 520, y: G - 26, paired: true },
       { weapon: 'laser', x: 1100, y: 312 - 26, paired: true },
       { weapon: 'spread', x: 2260, y: 396 - 26, paired: true },
+      { weapon: 'flame', x: 3060, y: G - 26, paired: true },
       { weapon: 'arc', x: 3560, y: 382 - 26, paired: true },
     ],
     checkpoints: [2560, 3440],
@@ -264,6 +272,7 @@ export const STAGES: readonly StageDef[] = [
       { weapon: 'spread', x: 480, y: G - 26, paired: true },
       { weapon: 'laser', x: 1360, y: 230 - 26, paired: true },
       { weapon: 'arc', x: 2100, y: 390 - 26, paired: true },
+      { weapon: 'flame', x: 3160, y: G - 26, paired: true },
       { weapon: 'laser', x: 3600, y: 380 - 26, paired: true },
     ],
     checkpoints: [2620, 3480],
@@ -277,7 +286,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 6,
     name: 'AEGIS CORE',
-    subtitle: 'Final gauntlet: every hazard and enemy type before Omega Citadel.',
+    subtitle: 'Final gauntlet: every hazard and enemy type, no miniboss — straight through to Omega Citadel.',
     minibossName: 'AEGIS VANGUARD',
     bossName: 'OMEGA CITADEL',
     length: 4900,
@@ -300,6 +309,8 @@ export const STAGES: readonly StageDef[] = [
     hazards: [
       { kind: 'laser_grid', rect: { x: 1240, y: 340, w: 12, h: 140 }, periodTicks: 140, activeTicks: 55, phaseOffset: 0 },
       { kind: 'laser_grid', rect: { x: 2340, y: 340, w: 12, h: 140 }, periodTicks: 140, activeTicks: 55, phaseOffset: 70 },
+      { kind: 'flame_vent', rect: { x: 760, y: 330, w: 34, h: 150 }, periodTicks: 170, activeTicks: 55, phaseOffset: 30 },
+      { kind: 'flame_vent', rect: { x: 2860, y: 330, w: 34, h: 150 }, periodTicks: 160, activeTicks: 50, phaseOffset: 90 },
     ],
     enemies: [
       { kind: 'shield_trooper', x: 600, y: G - 46 },
@@ -310,7 +321,10 @@ export const STAGES: readonly StageDef[] = [
       { kind: 'sniper', x: 2180, y: 232 - 44 },
       { kind: 'shield_trooper', x: 2520, y: G - 46 },
       { kind: 'jetpack_drone', x: 2620, y: 195 },
-      { kind: 'miniboss', x: 3080, y: G - 84 },
+      { kind: 'shield_trooper', x: 2960, y: G - 46 },
+      { kind: 'jetpack_drone', x: 3060, y: 195 },
+      { kind: 'flamethrower', x: 3180, y: G - 46 },
+      { kind: 'shield_trooper', x: 3300, y: G - 46 },
       { kind: 'flamethrower', x: 3420, y: G - 46 },
       { kind: 'sniper', x: 3560, y: G - 44 },
       { kind: 'boss', x: 4380, y: G - 110 },
@@ -319,6 +333,7 @@ export const STAGES: readonly StageDef[] = [
       { weapon: 'spread', x: 480, y: G - 26, paired: true },
       { weapon: 'laser', x: 1060, y: 280 - 26, paired: true },
       { weapon: 'arc', x: 2140, y: 232 - 26, paired: true },
+      { weapon: 'flame', x: 3520, y: G - 26, paired: true },
       { weapon: 'spread', x: 3780, y: 380 - 26, paired: true },
     ],
     checkpoints: [2740, 3660],

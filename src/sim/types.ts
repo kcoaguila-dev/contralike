@@ -96,7 +96,8 @@ export type BossAttackKind =
   | 'mortar_rain'
   | 'ice_wave'
   | 'teleport_ring'
-  | 'laser_sweep';
+  | 'laser_sweep'
+  | 'mb_charge';
 
 export interface EnemyState {
   id: number;
@@ -113,6 +114,7 @@ export interface EnemyState {
   phase: number; // boss/miniboss phase, 1-based
   phaseTicks: number;
   attackKind: BossAttackKind;
+  form: number; // miniboss rematch form (1 = first fight, 2 = transformed rematch)
   attackTicks: number;
   attackCycle: number;
   spawnX: number;
@@ -166,7 +168,7 @@ export interface Platform {
 
 export interface Hazard {
   id: number;
-  kind: 'laser_grid';
+  kind: 'laser_grid' | 'flame_vent';
   rect: Aabb;
   periodTicks: number;
   activeTicks: number;

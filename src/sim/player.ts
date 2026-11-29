@@ -62,6 +62,7 @@ function fireWeapon(world: WorldState, p: PlayerState): void {
       x: cx + p.aim.x * 20, y: cy + p.aim.y * 14, vx, vy,
       damage: def.damage, fromPlayer: true, ownerId: p.id, weapon: def.id,
       piercing: def.piercing, gravityScale: def.gravityScale, aoeRadius: def.aoeRadius,
+      ...(def.lifeTicks !== undefined ? { lifeTicks: def.lifeTicks } : {}),
     });
   }
   p.fireCooldownTicks = msToTicks(def.cooldownMs);

@@ -54,7 +54,7 @@ export function createWorld(opts: CreateOpts = {}): WorldState {
     hitStopTicks: 0, graceTicks: msToTicks(TUNING.spawnGraceMs), shakeTicks: 0, levelLength: stage.length,
   };
   stage.enemies.forEach((s, i) => {
-    world.enemies.push(createEnemy(i + 1, s.kind, s.x, s.y, playerCount, stage.bossHpBonus));
+    world.enemies.push(createEnemy(i + 1, s.kind, s.x, s.y, playerCount, stage.bossHpBonus, s.form ?? 1));
   });
   stage.pickups.forEach((s, i) => {
     const copies = s.paired ? Math.min(playerCount, 4) : 1;

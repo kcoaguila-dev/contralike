@@ -4,7 +4,7 @@
 import type { EnemyKind, Platform } from '../sim/types';
 import type { WeaponId } from './tuning';
 
-export interface EnemySpawn { kind: EnemyKind; x: number; y: number }
+export interface EnemySpawn { kind: EnemyKind; x: number; y: number; form?: number }
 export interface PickupSpawn { weapon: WeaponId; x: number; y: number; paired?: boolean }
 
 export const STAGE1_LENGTH = 4300;

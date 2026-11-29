@@ -14,7 +14,9 @@ describe('6-stage campaign & 1-4P local co-op', () => {
       const w = createWorld({ stageId: st.id, playerCount: 1 });
       expect(w.stageId).toBe(st.id);
       expect(w.enemies.some((e) => e.kind === 'boss')).toBe(true);
-      expect(w.enemies.some((e) => e.kind === 'miniboss')).toBe(true);
+      // Variety pass: Stage 6 deliberately has NO miniboss (gauntlet -> boss);
+      // every other stage keeps exactly one.
+      expect(w.enemies.some((e) => e.kind === 'miniboss')).toBe(st.id !== 6);
       expect(w.platforms.length).toBeGreaterThanOrEqual(8);
     }
   });

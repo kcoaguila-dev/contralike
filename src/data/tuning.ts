@@ -33,7 +33,7 @@ export const TUNING = {
   minibossHp: 70,
 } as const;
 
-export type WeaponId = 'blaster' | 'spread' | 'laser' | 'arc';
+export type WeaponId = 'blaster' | 'spread' | 'laser' | 'arc' | 'flame';
 
 export interface WeaponDef {
   readonly id: WeaponId;
@@ -47,6 +47,7 @@ export interface WeaponDef {
   readonly aoeRadius: number;
   readonly tier: number; // death drops one tier (spec: two-slot inventory)
   readonly color: number;
+  readonly lifeTicks?: number; // projectile lifespan cap (flame range limit)
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -54,6 +55,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   spread: { id: 'spread', damage: 1, cooldownMs: 240, projectileSpeed: 720, pellets: 5, spreadRad: 0.16, piercing: false, gravityScale: 0, aoeRadius: 0, tier: 1, color: 0xff8a5c },
   laser: { id: 'laser', damage: 2, cooldownMs: 300, projectileSpeed: 980, pellets: 1, spreadRad: 0, piercing: true, gravityScale: 0, aoeRadius: 0, tier: 2, color: 0x67e8f9 },
   arc: { id: 'arc', damage: 3, cooldownMs: 460, projectileSpeed: 560, pellets: 1, spreadRad: 0, piercing: false, gravityScale: 1, aoeRadius: 54, tier: 2, color: 0xb6ff6e },
+  flame: { id: 'flame', damage: 1, cooldownMs: 55, projectileSpeed: 430, pellets: 1, spreadRad: 0.05, piercing: true, gravityScale: 0, aoeRadius: 0, tier: 3, color: 0xff8c42, lifeTicks: 17 },
 };
 
 export const WEAPON_DROP_ORDER: readonly WeaponId[] = ['blaster', 'spread', 'laser', 'arc'];

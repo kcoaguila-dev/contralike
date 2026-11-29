@@ -262,6 +262,19 @@ export class Renderer {
     this.entG.clear();
     for (const hz of state.hazards) {
       const r = hz.rect;
+      if (hz.kind === 'flame_vent') {
+        // Floor grate + timed flame column (Contra Energy Zone pattern).
+        this.entG.rect(r.x - 3, r.y + r.h - 7, r.w + 6, 7).fill(0x1c1917);
+        this.entG.rect(r.x + 2, r.y + r.h - 5, r.w - 4, 3).fill(0xf97316);
+        if (hz.active) {
+          const fl = 3 + Math.sin(state.tick * 1.7 + hz.id) * 2;
+          this.entG.rect(r.x - fl / 2, r.y, r.w + fl, r.h).fill({ color: 0xff6a00, alpha: 0.75 });
+          this.entG.rect(r.x + 5, r.y + 14, Math.max(2, r.w - 10), r.h - 14).fill({ color: 0xffd23e, alpha: 0.9 });
+        } else if (hz.telegraphing) {
+          this.entG.rect(r.x + 6, r.y + r.h - 16, Math.max(2, r.w - 12), 9).fill({ color: 0xff8c42, alpha: 0.65 });
+        }
+        continue;
+      }
       this.entG.rect(r.x - 4, r.y - 6, r.w + 8, 6).fill(0x334155);
       this.entG.rect(r.x - 4, r.y + r.h, r.w + 8, 6).fill(0x334155);
       if (hz.active) {
@@ -335,7 +348,7 @@ export class Renderer {
           for (let i = 0; i < 3; i++) {
             this.hudG.rect(652 + i * 11, 26, 7, 9).fill(i < e.phase ? 0xff4d2e : 0x1f2937);
           }
-          this.bossLabel.text = `${e.kind === 'boss' ? stage.bossName : stage.minibossName} — PHASE ${e.phase}`;
+          this.bossLabel.text = `${e.kind === 'boss' ? stage.bossName : stage.minibossName + (e.form >= 2 ? ' REBORN' : '')} — PHASE ${e.phase}`;
         }
       }
     }
@@ -404,8 +417,8 @@ export class Renderer {
       const y = pr.prevPos.y + (pr.pos.y - pr.prevPos.y) * alpha;
       const col = !pr.fromPlayer ? 0xff3355 : pr.deflected ? 0x67e8f9
         : pr.weapon === 'laser' ? 0x67e8f9 : pr.weapon === 'arc' ? 0xb6ff6e
-        : pr.weapon === 'spread' ? 0xff8a5c : 0xffe066;
-      const r = pr.weapon === 'arc' ? 6 : 3.5;
+        : pr.weapon === 'spread' ? 0xff8a5c : pr.weapon === 'flame' ? 0xff8c42 : 0xffe066;
+      const r = pr.weapon === 'arc' ? 6 : pr.weapon === 'flame' ? 5 : 3.5;
       this.projG.circle(x, y, r + 1.2).fill(0x0a0a0a);
       this.projG.circle(x, y, r).fill(col);
     }
