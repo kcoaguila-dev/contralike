@@ -149,6 +149,7 @@ export interface WorldState {
   bossDefeated: boolean;
   gameOver: boolean;
   hitStopTicks: number;
+  graceTicks: number; // spawn grace remaining; enemies hold while > 0
   shakeTicks: number;
   levelLength: number;
 }

@@ -30,7 +30,7 @@ export function createWorld(opts: CreateOpts = {}): WorldState {
     events: [], rngState: (opts.seed ?? 1337) | 0,
     score: 0, checkpointX: 40, checkpointIndex: -1,
     stageComplete: false, bossDefeated: false, gameOver: false,
-    hitStopTicks: 0, shakeTicks: 0, levelLength: STAGE1_LENGTH,
+    hitStopTicks: 0, graceTicks: msToTicks(TUNING.spawnGraceMs), shakeTicks: 0, levelLength: STAGE1_LENGTH,
   };
   // Staggered spawns on the starting platform: 80, 116, 152, 188.
   for (let i = 1; i < playerCount; i++) world.players.push(createPlayer(i, 80 + i * 36, GROUND_Y - 48));
@@ -256,7 +256,10 @@ export function step(world: WorldState, inputs: PlayerInput[]): void {
   world.timeMs += FIXED_DT * 1000;
   const list = inputs.length > 0 ? inputs : [NEUTRAL_INPUT];
   world.players.forEach((p, i) => stepPlayer(world, p, list[i] ?? NEUTRAL_INPUT));
-  for (const e of [...world.enemies]) stepEnemy(world, e);
+  // Spawn grace: enemies hold position for the first seconds of a run so
+  // nobody gets killed standing on the spawn point.
+  if (world.graceTicks > 0) world.graceTicks--;
+  else for (const e of [...world.enemies]) stepEnemy(world, e);
   world.enemies = world.enemies.filter((e) => e.alive);
   stepContactDamage(world);
   stepProjectiles(world);

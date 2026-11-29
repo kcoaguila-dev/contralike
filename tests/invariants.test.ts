@@ -201,6 +201,7 @@ describe('co-op from commit 1', () => {
 describe('boss phases & difficulty modes', () => {
   it('boss emits BOSS_PHASE_CHANGE at HP thresholds', () => {
     const w = createWorld();
+    w.graceTicks = 0; // mid-fight state: spawn grace already over
     const boss = w.enemies.find((e) => e.kind === 'boss')!;
     boss.pos.x = 500; // in view so phase logic runs with a target
     damageEnemy(w, boss, Math.ceil(boss.maxHp * 0.4), true);
@@ -384,5 +385,20 @@ describe('1-4 player co-op', () => {
     expect(pod).toBe(true);
     expect(p4.pos.x).toBeGreaterThan(1000);
     expect(p4.invulnTicks).toBeGreaterThan(0);
+  });
+});
+
+describe('spawn grace', () => {
+  it('enemies hold position for the first 3 s, then engage', () => {
+    const w = createWorld();
+    const runner = w.enemies.find((e) => e.kind === 'runner')!;
+    const x0 = runner.pos.x;
+    for (let i = 0; i < 60; i++) step(w, [inp({})]);
+    expect(w.graceTicks).toBeGreaterThan(0);
+    expect(runner.pos.x).toBe(x0); // frozen during grace
+    expect(w.players[0]!.hp).toBe(TUNING.playerMaxHpStandard); // untouched at spawn
+    for (let i = 0; i < 240; i++) step(w, [inp({})]);
+    expect(w.graceTicks).toBe(0);
+    expect(runner.pos.x).toBeLessThan(x0); // now charging the player
   });
 });

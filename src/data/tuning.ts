@@ -13,7 +13,8 @@ export const TUNING = {
   dashCooldownMs: 420,
   dashMomentumDecay: 0.86, // per-tick velocity retention after dash ends
   playerMaxHpStandard: 3,
-  respawnMs: 400, // < 0.5 s (spec)
+  respawnMs: 400,
+  spawnGraceMs: 3000, // enemies hold position at stage start — no deaths at spawn // < 0.5 s (spec)
   reviveWindowMs: 10_000,
   reviveChannelMs: 1_500,
   reviveRadius: 52,
