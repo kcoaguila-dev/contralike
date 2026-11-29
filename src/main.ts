@@ -211,15 +211,28 @@ function pollMenuNav(now: number): void {
   let mx = 0; let my = 0;
   if (padButton(pad, 14) || ax < -0.6) mx = -1; else if (padButton(pad, 15) || ax > 0.6) mx = 1;
   if (padButton(pad, 12) || ay < -0.6) my = -1; else if (padButton(pad, 13) || ay > 0.6) my = 1;
+  // Unmapped stacks (raw Sony over Bluetooth) report the D-pad as a
+  // hat on axes[9], not as buttons — menus must read it too, exactly
+  // like gameplay does. This was why the pad "couldn't move" in the
+  // settings screen on Kazuo's TV.
+  if (pad.mapping !== 'standard' && pad.axes.length > 9) {
+    const hs = Math.round((pad.axes[9] ?? 0) * 7);
+    if (hs === 3 || hs === 5 || hs === 7) mx = -1;
+    if (hs === -1 || hs === -3 || hs === -5) mx = 1;
+    if (hs === -7 || hs === -5 || hs === 7) my = -1;
+    if (hs === -1 || hs === 1 || hs === 3) my = 1;
+  }
   if ((mx !== 0 || my !== 0) && now >= menuNav.nextRepeatAt) {
     menuNav.nextRepeatAt = now + 180;
     const inGrid = els[menuNav.idx]?.classList.contains('stage-btn');
     if (mx !== 0) menuNav.idx += mx;
     if (my !== 0) menuNav.idx += inGrid ? my * 3 : my;
     menuNav.idx = ((menuNav.idx % els.length) + els.length) % els.length;
+    els[menuNav.idx]?.scrollIntoView({ block: 'nearest' });
   }
   if (edge(0)) els[menuNav.idx]?.click();
   if (edge(9) && root === titleEl) document.getElementById('startBtn')?.click();
+  if (edge(1) && root === pauseEl) setPaused(false); // Circle/B = back out of pause
 }
 
 function setPaused(next: boolean): void {
