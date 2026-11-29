@@ -169,7 +169,7 @@ export class Renderer {
     slot.active = true;
     slot.frames = frames;
     slot.ticks = 0;
-    slot.ticksPerFrame = isBoss ? 8 : 4;
+    slot.ticksPerFrame = isBoss ? 10 : 6;
     slot.sprite.texture = frames[0]!;
     slot.sprite.position.set(Math.round(x), Math.round(y));
     slot.sprite.alpha = 1;

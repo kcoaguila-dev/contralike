@@ -282,7 +282,7 @@ export function damageEnemy(
   if (e.hp <= 0) {
     e.alive = false;
     world.score += e.kind === 'boss' ? 5000 : e.kind === 'miniboss' ? 1500 : 150;
-    world.events.push({ type: 'ENEMY_DOWN', enemyId: e.id, kind: e.kind, x: e.pos.x, y: e.pos.y });
+    world.events.push({ type: 'ENEMY_DOWN', enemyId: e.id, kind: e.kind, x: e.pos.x + e.w / 2, y: e.pos.y + e.h / 2 });
     if (e.kind === 'boss') { world.bossDefeated = true; world.stageComplete = true; world.events.push({ type: 'STAGE_COMPLETE' }); }
   }
 }
