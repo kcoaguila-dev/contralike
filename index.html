@@ -66,6 +66,8 @@
     padding: 8px 10px !important; text-align: left; font-family: var(--px-font); font-size: 8.5px !important; line-height: 1.5;
   }
   .stage-btn.selected { border-color: #22d3ee !important; box-shadow: inset 0 0 0 1px #22d3ee, 2px 2px 0 #05070a !important; }
+  .stage-btn.locked { opacity: .45; border-style: dashed !important; cursor: not-allowed; }
+  .demo-badge { display: inline-block; margin: 2px auto 8px; padding: 4px 12px; background: #7c2d12; border: 2px solid #f97316; color: #ffd23e; font-family: var(--px-font); font-size: 10px; letter-spacing: .08em; box-shadow: 2px 2px 0 #05070a; }
   .stage-btn .s-meta { display: block; font-family: var(--mono-font); font-size: 15px; color: #9ba5b4; margin-top: 3px; }
   .stage-btn .medal { color: #ffe066; }
   .menu-cols { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 12px; width: 100%; max-width: 780px; text-align: left; margin-top: 6px; }
@@ -124,6 +126,7 @@
   <div id="title" class="overlay">
     <h2>STEEL RUN</h2>
     <p id="stageSubtitle">6 handcrafted arcade stages · 1–4P local co-op · 16-bit WebAudio BGM</p>
+    <div id="demoBadge" class="demo-badge hidden">DEMO · STAGES 1–2</div>
     <div id="stageGrid" class="stage-grid"></div>
     <p id="coopStatus" style="color:#67e8f9">
       P1 READY · PAD: D-PAD TO MOVE, ✕ TO SELECT · P2 press ENTER or pad START · P3/P4 F3/F4

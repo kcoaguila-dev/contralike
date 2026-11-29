@@ -4,6 +4,9 @@ import { FIXED_DT, MAX_FRAME_SPIKE_MS, msToTicks } from './sim/constants';
 import { createWorld, step } from './sim/sim';
 import { createPlayer } from './sim/player';
 import { STAGES, getStage } from './data/stages';
+import { DEMO_MAX_STAGE, isDemoMode, isStageUnlocked } from './config/demo';
+
+const DEMO = isDemoMode();
 import { TUNING } from './data/tuning';
 import type { DifficultyMode, PlayerCount, WorldState } from './sim/types';
 import { DEFAULT_PAD_BINDINGS, InputManager, P1_BINDINGS, P2_BINDINGS, PAD_PRESETS, detectPadFamily, isSecondaryR2FireAvailable, loadBindings, loadPadBindings, padButton, padButtonLabel, remapPadBinding, saveBindings, savePadBindings, savePadDeadzone, type Bindings, type PadBindings, type PadFamily } from './input/input';
@@ -74,7 +77,14 @@ function renderStageSelector(): void {
   for (const st of STAGES) {
     const rec = medals[st.id];
     const btn = document.createElement('button');
-    btn.className = `stage-btn${st.id === selectedStageId ? ' selected' : ''}`;
+    const locked = !isStageUnlocked(st.id, DEMO);
+    btn.className = `stage-btn${st.id === selectedStageId ? ' selected' : ''}${locked ? ' locked' : ''}`;
+    if (locked) {
+      btn.disabled = true;
+      btn.innerHTML = `S${st.id}: ${st.name}<span class="s-meta"><span class="medal">LOCKED · FULL GAME</span></span>`;
+      stageGrid.appendChild(btn);
+      continue;
+    }
     const medalText = rec?.noDeath ? '★ 1CC' : rec?.cleared ? '✓ CLEAR' : 'UNPLAYED';
     const timeText = rec?.cleared ? ` · ${formatTime(rec.bestTimeMs)}` : '';
     btn.innerHTML = `S${st.id}: ${st.name}<span class="s-meta"><span class="medal">${medalText}</span>${timeText}</span>`;
@@ -232,7 +242,7 @@ function pollMenuNav(now: number): void {
     return;
   }
   if (root !== menuNav.root) { menuNav.root = root; menuNav.idx = 0; }
-  const els = [...root.querySelectorAll('button, input[type="range"]')].filter((b) => !b.classList.contains('hidden')) as HTMLElement[];
+  const els = [...root.querySelectorAll('button, input[type="range"]')].filter((b) => !b.classList.contains('hidden') && !(b as HTMLButtonElement).disabled) as HTMLElement[];
   menuNav.els = els;
   if (els.length === 0) return;
   menuNav.idx = Math.max(0, Math.min(menuNav.idx, els.length - 1));
@@ -305,6 +315,7 @@ function setPaused(next: boolean): void {
 }
 
 function start(stageId: number, mode: DifficultyMode, rush: boolean): void {
+  if (!isStageUnlocked(stageId, DEMO)) return; // demo builds can never start a locked stage
   selectedStageId = stageId;
   bossRush = rush;
   runDeaths = 0; runDeflects = 0; runKills = 0;
@@ -374,6 +385,11 @@ function addLatePlayers(desired: PlayerCount): void {
 document.getElementById('startBtn')?.addEventListener('click', () => start(selectedStageId, 'standard', false));
 document.getElementById('classicBtn')?.addEventListener('click', () => start(selectedStageId, 'classic', false));
 document.getElementById('bossRushBtn')?.addEventListener('click', () => start(1, 'standard', true));
+if (DEMO) {
+  document.getElementById('demoBadge')?.classList.remove('hidden');
+  const rushBtn = document.getElementById('bossRushBtn');
+  if (rushBtn) rushBtn.textContent = '2-BOSS DEMO RUSH';
+}
 document.getElementById('settingsBtn')?.addEventListener('click', () => setPaused(true));
 document.getElementById('pauseTopBtn')?.addEventListener('click', () => setPaused(!paused));
 document.getElementById('resumeBtn')?.addEventListener('click', () => setPaused(false));
@@ -552,15 +568,19 @@ function frame(now: number): void {
   if ((world.gameOver || world.stageComplete) && !endShown) {
     endShown = true;
     const stage = getStage(world.stageId);
-    const hasNext = world.stageId < STAGES.length;
+    const maxStage = DEMO ? DEMO_MAX_STAGE : STAGES.length;
+    const hasNext = world.stageId < maxStage;
+    const demoFinished = DEMO && world.stageComplete && world.stageId >= DEMO_MAX_STAGE;
     if (world.stageComplete) {
       recordStageClear(world.stageId, world.score, world.timeMs, runDeaths);
       bgm.setTrack('victory');
-      endTitle.textContent = bossRush && !hasNext ? 'BOSS RUSH COMPLETE' : `STAGE ${world.stageId} CLEAR`;
-      endText.textContent = `${stage.bossName} destroyed!`;
+      endTitle.textContent = demoFinished && !bossRush ? 'DEMO COMPLETE' : bossRush && !hasNext ? 'BOSS RUSH COMPLETE' : `STAGE ${world.stageId} CLEAR`;
+      endText.textContent = demoFinished
+        ? `DEMO COMPLETE — MORE IN THE FULL GAME · ${STAGES.filter((s) => s.id > DEMO_MAX_STAGE).map((s) => `S${s.id}: ${s.name}`).join(' · ')}`
+        : `${stage.bossName} destroyed!`;
       badge1cc.classList.toggle('hidden', runDeaths > 0);
       nextStageBtn.classList.toggle('hidden', !hasNext);
-      nextStageBtn.textContent = bossRush ? `NEXT BOSS (${world.stageId + 1}/6)` : `NEXT: STAGE ${world.stageId + 1}`;
+      nextStageBtn.textContent = bossRush ? `NEXT BOSS (${world.stageId + 1}/${maxStage})` : `NEXT: STAGE ${world.stageId + 1}`;
     } else {
       endTitle.textContent = 'GAME OVER';
       endText.textContent = 'Press R or Play Again to redeploy.';
