@@ -36,7 +36,25 @@ export function saveBindings(b: { p1: Bindings; p2: Bindings }): void {
 
 /** Defensive button read: some Android/WebView pads report the analog
  *  value without ever setting `pressed`. Either signal counts. */
+const SONY_RAW_BUTTON_MAP = [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 12, 13];
+
+function isRawSonyPad(pad: Gamepad): boolean {
+  return pad.mapping !== 'standard' && /054c|wireless controller|dualshock|sony/i.test(pad.id);
+}
+
 export function padButton(pad: Gamepad, index: number): boolean {
+  // A DualShock 4 over Bluetooth on stacks that report mapping "" uses
+  // the raw Sony order (0=Square 1=Cross 2=Circle 3=Triangle): Cross —
+  // jump — physically lands on buttons[1]. Reorder to standard layout.
+  if (isRawSonyPad(pad)) {
+    if (index === 6 || index === 7) {
+      const axis = pad.axes[index === 6 ? 3 : 4] ?? -1;
+      const b = pad.buttons[SONY_RAW_BUTTON_MAP[index] ?? index];
+      return (!!b && (b.pressed || b.value > 0.4)) || (axis + 1) / 2 > 0.4;
+    }
+    const b = pad.buttons[SONY_RAW_BUTTON_MAP[index] ?? index];
+    return !!b && (b.pressed || b.value > 0.4);
+  }
   const b = pad.buttons[index];
   return !!b && (b.pressed || b.value > 0.4);
 }
@@ -75,7 +93,7 @@ export class InputManager {
    *  on Android TV but have no sticks — they must never become a player. */
   private static isRealGamepad(pad: Gamepad): boolean {
     if (/remote/i.test(pad.id)) return false;
-    return pad.axes.length >= 2 && pad.buttons.length >= 10;
+    return pad.axes.length >= 4 && pad.buttons.length >= 10;
   }
 
   private static padHasActivity(pad: Gamepad): boolean {

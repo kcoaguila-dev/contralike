@@ -95,3 +95,15 @@ describe('TV remote exclusion', () => {
     expect(p1?.jumpPressed).toBe(true); // driven by the DS4, not the remote
   });
 });
+
+describe('raw Sony layout (unmapped DS4 over Bluetooth)', () => {
+  it('Cross on raw index 1 jumps; raw index 0 is Square (fire), not jump', () => {
+    const cross = managerWithPads([fakePad({ id: 'Wireless Controller', mapping: '', buttons: { 1: { pressed: true } } })]);
+    const [p1] = cross.sample(BINDINGS, 1);
+    expect(p1?.jumpPressed).toBe(true);
+    const square = managerWithPads([fakePad({ id: 'Wireless Controller', mapping: '', buttons: { 0: { pressed: true } } })]);
+    const [q1] = square.sample(BINDINGS, 1);
+    expect(q1?.jumpPressed).toBe(false);
+    expect(q1?.fireHeld).toBe(true);
+  });
+});
