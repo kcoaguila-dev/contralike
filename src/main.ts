@@ -6,7 +6,7 @@ import { createPlayer } from './sim/player';
 import { STAGES, getStage } from './data/stages';
 import { TUNING } from './data/tuning';
 import type { DifficultyMode, PlayerCount, WorldState } from './sim/types';
-import { InputManager, P1_BINDINGS, P2_BINDINGS, loadBindings, saveBindings, loadPadBindings, savePadBindings, DEFAULT_PAD_BINDINGS, padButton, type Bindings, type PadBindings } from './input/input';
+import { DEFAULT_PAD_BINDINGS, InputManager, P1_BINDINGS, P2_BINDINGS, PAD_PRESETS, detectPadFamily, isSecondaryR2FireAvailable, loadBindings, loadPadBindings, padButton, padButtonLabel, remapPadBinding, saveBindings, savePadBindings, savePadDeadzone, type Bindings, type PadBindings, type PadFamily } from './input/input';
 import { Renderer } from './render/renderer';
 import { loadSprites } from './render/assets';
 import { SynthAudio } from './audio/synth';
@@ -123,54 +123,80 @@ const PAD_BIND_LABELS: [keyof PadBindings, string][] = [
   ['jump', 'JUMP'], ['fire', 'FIRE'], ['dash', 'DASH'],
   ['deflect', 'DEFLECT'], ['aimLock', 'AIM LOCK'], ['swap', 'SWAP WEAPON'],
 ];
-const PAD_BUTTON_NAMES: Record<number, string> = {
-  0: '✕ / A', 1: '○ / B', 2: '□ / X', 3: '△ / Y', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2',
-  8: 'SHARE', 9: 'OPTIONS', 10: 'L3', 11: 'R3', 12: 'D-PAD ↑', 13: 'D-PAD ↓', 14: 'D-PAD ←', 15: 'D-PAD →', 16: 'PS', 17: 'TOUCHPAD',
-};
+let activePadFamily: PadFamily = 'playstation';
+const padFamilyBadge = document.getElementById('padFamilyBadge') as HTMLElement | null;
+const padDeadzoneEl = document.getElementById('padDeadzone') as HTMLInputElement | null;
+const deadzoneLabelEl = document.getElementById('deadzoneLabel') as HTMLElement | null;
+
+function syncDeadzoneUi(): void {
+  const pct = Math.round(input.deadzone * 100);
+  if (padDeadzoneEl) padDeadzoneEl.value = String(pct);
+  if (deadzoneLabelEl) deadzoneLabelEl.textContent = `Stick Deadzone: ${pct}%`;
+}
+padDeadzoneEl?.addEventListener('input', () => {
+  input.deadzone = Number(padDeadzoneEl.value) / 100;
+  savePadDeadzone(input.deadzone);
+  syncDeadzoneUi();
+});
+
 function refreshPadDiagram(): void {
+  const fam = activePadFamily;
+  if (padFamilyBadge) padFamilyBadge.textContent = fam.toUpperCase();
+  for (let i = 0; i <= 3; i++) {
+    const sym = document.getElementById(`dg-s${i}`);
+    if (sym) sym.textContent = padButtonLabel(i, fam);
+  }
+  const t4 = document.getElementById('dg-t4');
+  const t5 = document.getElementById('dg-t5');
+  const pauseLbl = document.getElementById('dg-pause');
+  if (t4) t4.textContent = padButtonLabel(4, fam);
+  if (t5) t5.textContent = padButtonLabel(5, fam);
+  if (pauseLbl) pauseLbl.textContent = `PAUSE = ${padButtonLabel(9, fam)}`;
+
   const byIndex = new Map<number, string>();
   for (const [key, label] of PAD_BIND_LABELS) byIndex.set(padBindings[key], label);
-  if (padBindings.fire !== 7) byIndex.set(7, 'FIRE ALT');
-  const names: Record<number, string> = { 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2' };
+  if (isSecondaryR2FireAvailable(padBindings)) byIndex.set(7, 'FIRE ALT');
   for (let i = 0; i <= 7; i++) {
     const el = document.getElementById(`dg-l${i}`);
-    if (el) el.textContent = byIndex.get(i) ?? names[i] ?? '—';
+    if (el) el.textContent = byIndex.get(i) ?? padButtonLabel(i, fam);
   }
 }
 
 let padCaptureActive = false;
 const padBindGrid = document.getElementById('padBindGrid') as HTMLElement | null;
 
+function applyPadBindings(next: PadBindings): void {
+  padBindings = { ...next };
+  input.padBindings = padBindings;
+  savePadBindings(padBindings);
+  renderPadBindGrid();
+}
+
 function renderPadBindGrid(): void {
   refreshPadDiagram();
+  syncDeadzoneUi();
   if (!padBindGrid) return;
   padBindGrid.innerHTML = '';
   for (const [key, label] of PAD_BIND_LABELS) {
     const btn = document.createElement('button');
     btn.className = 'bind-btn';
     const idx = padBindings[key];
-    btn.innerHTML = `<span>${label}</span><b>${PAD_BUTTON_NAMES[idx] ?? 'BTN'} ${idx}</b>`;
+    btn.innerHTML = `<span>${label}</span><b>${padButtonLabel(idx, activePadFamily)} (${idx})</b>`;
     btn.addEventListener('click', () => {
       btn.classList.add('listening');
       btn.innerHTML = `<span>${label}</span><b>PRESS PAD BUTTON…</b>`;
       padCaptureActive = true;
       input.captureNextPadButton((pressed) => {
         padCaptureActive = false;
-        padBindings = { ...padBindings, [key]: pressed };
-        input.padBindings = padBindings;
-        savePadBindings(padBindings);
-        renderPadBindGrid();
+        applyPadBindings(remapPadBinding(padBindings, key, pressed));
       });
     });
     padBindGrid.appendChild(btn);
   }
 }
-document.getElementById('resetPadBindsBtn')?.addEventListener('click', () => {
-  padBindings = { ...DEFAULT_PAD_BINDINGS };
-  input.padBindings = padBindings;
-  savePadBindings(padBindings);
-  renderPadBindGrid();
-});
+document.getElementById('presetClassicBtn')?.addEventListener('click', () => applyPadBindings(PAD_PRESETS.classic));
+document.getElementById('presetModernBtn')?.addEventListener('click', () => applyPadBindings(PAD_PRESETS.modern));
+document.getElementById('resetPadBindsBtn')?.addEventListener('click', () => applyPadBindings(DEFAULT_PAD_BINDINGS));
 
 // ---- Gamepad menu navigation (TV: no mouse, so the pad must be able
 // to drive the title / pause / end menus). D-pad or stick moves a
@@ -192,14 +218,19 @@ function pollMenuNav(now: number): void {
     return;
   }
   if (root !== menuNav.root) { menuNav.root = root; menuNav.idx = 0; }
-  const els = [...root.querySelectorAll('button')].filter((b) => !b.classList.contains('hidden')) as HTMLElement[];
+  const els = [...root.querySelectorAll('button, input[type="range"]')].filter((b) => !b.classList.contains('hidden')) as HTMLElement[];
   menuNav.els = els;
   if (els.length === 0) return;
   menuNav.idx = Math.max(0, Math.min(menuNav.idx, els.length - 1));
   els.forEach((e, i) => e.classList.toggle('pad-focus', i === menuNav.idx));
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) as Gamepad[] : [];
-  const pad = pads.find((p) => !/remote/i.test(p.id) && p.axes.length >= 4 && p.buttons.length >= 10);
+  const pad = pads.find((p) => InputManager.isRealGamepad(p));
   if (!pad) return;
+  const detected = detectPadFamily(pad.id);
+  if (detected !== activePadFamily) {
+    activePadFamily = detected;
+    if (root === pauseEl) renderPadBindGrid();
+  }
   const edge = (i: number): boolean => {
     const k = `m${i}`;
     const cur = padButton(pad, i);
@@ -213,8 +244,7 @@ function pollMenuNav(now: number): void {
   if (padButton(pad, 12) || ay < -0.6) my = -1; else if (padButton(pad, 13) || ay > 0.6) my = 1;
   // Unmapped stacks (raw Sony over Bluetooth) report the D-pad as a
   // hat on axes[9], not as buttons — menus must read it too, exactly
-  // like gameplay does. This was why the pad "couldn't move" in the
-  // settings screen on Kazuo's TV.
+  // like gameplay does (Kazuo's TV: pad moved in-game but not in menus).
   if (pad.mapping !== 'standard' && pad.axes.length > 9) {
     const hs = Math.round((pad.axes[9] ?? 0) * 7);
     if (hs === 3 || hs === 5 || hs === 7) mx = -1;
@@ -222,17 +252,26 @@ function pollMenuNav(now: number): void {
     if (hs === -7 || hs === -5 || hs === 7) my = -1;
     if (hs === -1 || hs === 1 || hs === 3) my = 1;
   }
+  const focused = els[menuNav.idx];
   if ((mx !== 0 || my !== 0) && now >= menuNav.nextRepeatAt) {
-    menuNav.nextRepeatAt = now + 180;
-    const inGrid = els[menuNav.idx]?.classList.contains('stage-btn');
-    if (mx !== 0) menuNav.idx += mx;
-    if (my !== 0) menuNav.idx += inGrid ? my * 3 : my;
-    menuNav.idx = ((menuNav.idx % els.length) + els.length) % els.length;
-    els[menuNav.idx]?.scrollIntoView({ block: 'nearest' });
+    menuNav.nextRepeatAt = now + 170;
+    if (focused instanceof HTMLInputElement && focused.type === 'range' && mx !== 0) {
+      const stepVal = Number(focused.step) || 5;
+      const minVal = Number(focused.min) || 0;
+      const maxVal = Number(focused.max) || 100;
+      focused.value = String(Math.max(minVal, Math.min(maxVal, Number(focused.value) + mx * stepVal)));
+      focused.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      const inGrid = focused?.classList.contains('stage-btn');
+      if (mx !== 0) menuNav.idx += mx;
+      if (my !== 0) menuNav.idx += inGrid ? my * 3 : my;
+      menuNav.idx = ((menuNav.idx % els.length) + els.length) % els.length;
+      els[menuNav.idx]?.scrollIntoView({ block: 'nearest' });
+    }
   }
-  if (edge(0)) els[menuNav.idx]?.click();
+  if (edge(0) && focused && !(focused instanceof HTMLInputElement)) focused.click();
+  if (edge(1) && root === pauseEl && running) setPaused(false);
   if (edge(9) && root === titleEl) document.getElementById('startBtn')?.click();
-  if (edge(1) && root === pauseEl) setPaused(false); // Circle/B = back out of pause
 }
 
 function setPaused(next: boolean): void {
@@ -430,6 +469,13 @@ function frame(now: number): void {
   last = now;
   if (elapsed > MAX_FRAME_SPIKE_MS) elapsed = MAX_FRAME_SPIKE_MS;
 
+  if (running && !paused && !world.gameOver && !world.stageComplete) {
+    const dcSlot = input.consumeDisconnectedSlot();
+    if (dcSlot !== null) {
+      bannerEl.textContent = `P${dcSlot + 1} CONTROLLER DISCONNECTED — PAUSED`;
+      setPaused(true);
+    }
+  }
   if (running && input.pollGamepadPause() && !world.gameOver && !world.stageComplete) setPaused(!paused);
 
   if (!running) {

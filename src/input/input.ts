@@ -1,5 +1,6 @@
-// Input: keyboard + 1-4 gamepads, fully remappable bindings, P1-P4 local co-op.
-// Produces pure PlayerInput structs — sim never sees DOM/gamepad APIs.
+// Input: keyboard + 1-4 gamepads, fully remappable bindings, conflict auto-swap,
+// PlayStation/Xbox/Switch glyph auto-detection, stick deadzone, presets, and
+// disconnect detection. Produces pure PlayerInput structs — sim never sees DOM/gamepad APIs.
 import type { PlayerCount, PlayerInput } from '../sim/types';
 import { NEUTRAL_INPUT } from '../sim/types';
 
@@ -38,9 +39,16 @@ export function saveBindings(b: { p1: Bindings; p2: Bindings }): void {
  *  by all pads). Fully remappable from the pause menu. */
 export interface PadBindings { jump: number; fire: number; dash: number; deflect: number; aimLock: number; swap: number }
 
-export const DEFAULT_PAD_BINDINGS: PadBindings = { jump: 0, fire: 2, dash: 1, deflect: 3, aimLock: 4, swap: 5 };
+export const PAD_PRESETS: Record<'classic' | 'modern', PadBindings> = {
+  classic: { jump: 0, fire: 2, dash: 1, deflect: 3, aimLock: 4, swap: 5 },
+  modern: { jump: 0, fire: 7, dash: 1, deflect: 2, aimLock: 6, swap: 5 },
+};
+
+export const DEFAULT_PAD_BINDINGS: PadBindings = { ...PAD_PRESETS.classic };
 
 const PAD_STORAGE_KEY = 'contralike-pad-bindings-v1';
+const PAD_DEADZONE_KEY = 'contralike-pad-deadzone-v1';
+export const DEFAULT_PAD_DEADZONE = 0.25;
 
 export function loadPadBindings(): PadBindings {
   try {
@@ -60,6 +68,86 @@ export function loadPadBindings(): PadBindings {
 
 export function savePadBindings(b: PadBindings): void {
   try { localStorage.setItem(PAD_STORAGE_KEY, JSON.stringify(b)); } catch { /* private mode */ }
+}
+
+export function clampDeadzone(v: number): number {
+  return Math.max(0.1, Math.min(0.5, Math.round(v * 100) / 100));
+}
+
+export function loadPadDeadzone(): number {
+  try {
+    const raw = localStorage.getItem(PAD_DEADZONE_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) return clampDeadzone(parsed);
+    }
+  } catch { /* ignore */ }
+  return DEFAULT_PAD_DEADZONE;
+}
+
+export function savePadDeadzone(v: number): void {
+  try { localStorage.setItem(PAD_DEADZONE_KEY, String(clampDeadzone(v))); } catch { /* ignore */ }
+}
+
+/** Remap an action to `newButton` with automatic conflict swap so two
+ *  actions never silently double-bind onto the same physical button. */
+export function remapPadBinding(
+  current: PadBindings,
+  action: keyof PadBindings,
+  newButton: number,
+): PadBindings {
+  const prevButton = current[action];
+  const next: PadBindings = { ...current, [action]: newButton };
+  for (const key of Object.keys(current) as (keyof PadBindings)[]) {
+    if (key !== action && current[key] === newButton) {
+      next[key] = prevButton;
+    }
+  }
+  return next;
+}
+
+/** True when R2 (index 7) is unused by any action and can safely act as secondary Fire. */
+export function isSecondaryR2FireAvailable(pb: PadBindings): boolean {
+  return (
+    pb.jump !== 7 &&
+    pb.fire !== 7 &&
+    pb.dash !== 7 &&
+    pb.deflect !== 7 &&
+    pb.aimLock !== 7 &&
+    pb.swap !== 7
+  );
+}
+
+export type PadFamily = 'playstation' | 'xbox' | 'switch' | 'generic';
+
+export function detectPadFamily(id: string): PadFamily {
+  if (/045e|xbox|xinput|microsoft/i.test(id)) return 'xbox';
+  if (/057e|nintendo|switch|joy-con|pro controller/i.test(id)) return 'switch';
+  if (/054c|dualshock|dualsense|wireless controller|playstation|ps4|ps5|sony/i.test(id)) return 'playstation';
+  return 'generic';
+}
+
+const FAMILY_LABELS: Record<PadFamily, Record<number, string>> = {
+  playstation: {
+    0: '✕', 1: '○', 2: '□', 3: '△', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2',
+    8: 'SHARE', 9: 'OPTIONS', 10: 'L3', 11: 'R3', 12: 'D-UP', 13: 'D-DN', 14: 'D-LT', 15: 'D-RT', 16: 'PS', 17: 'TOUCH',
+  },
+  xbox: {
+    0: 'A', 1: 'B', 2: 'X', 3: 'Y', 4: 'LB', 5: 'RB', 6: 'LT', 7: 'RT',
+    8: 'VIEW', 9: 'MENU', 10: 'LS', 11: 'RS', 12: 'D-UP', 13: 'D-DN', 14: 'D-LT', 15: 'D-RT', 16: 'XBOX', 17: 'BTN 17',
+  },
+  switch: {
+    0: 'B', 1: 'A', 2: 'Y', 3: 'X', 4: 'L', 5: 'R', 6: 'ZL', 7: 'ZR',
+    8: 'MINUS', 9: 'PLUS', 10: 'L3', 11: 'R3', 12: 'D-UP', 13: 'D-DN', 14: 'D-LT', 15: 'D-RT', 16: 'HOME', 17: 'CAP',
+  },
+  generic: {
+    0: 'B0', 1: 'B1', 2: 'B2', 3: 'B3', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2',
+    8: 'SEL', 9: 'START', 10: 'L3', 11: 'R3', 12: 'D-UP', 13: 'D-DN', 14: 'D-LT', 15: 'D-RT', 16: 'HOME', 17: 'B17',
+  },
+};
+
+export function padButtonLabel(index: number, family: PadFamily = 'playstation'): string {
+  return FAMILY_LABELS[family][index] ?? `B${index}`;
 }
 
 /** Defensive button read: some Android/WebView pads report the analog
@@ -92,6 +180,8 @@ export class InputManager {
   private prev = new Map<string, boolean>();
   private captureCb: ((code: string) => void) | null = null;
   joinedMask = 1; // bitmask of joined players (P1 always bit 0)
+  deadzone: number = loadPadDeadzone();
+  private disconnectedSlot: number | null = null;
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -119,7 +209,7 @@ export class InputManager {
   /** Shape test for a real game controller: analog sticks (2+ axes)
    *  and a full button cluster (10+). TV remotes enumerate as gamepads
    *  on Android TV but have no sticks — they must never become a player. */
-  private static isRealGamepad(pad: Gamepad): boolean {
+  static isRealGamepad(pad: Gamepad): boolean {
     if (/remote/i.test(pad.id)) return false;
     return pad.axes.length >= 4 && pad.buttons.length >= 10;
   }
@@ -138,8 +228,11 @@ export class InputManager {
     const raw = navigator.getGamepads ? navigator.getGamepads() : [];
     const connected: Gamepad[] = [];
     for (const p of raw) if (p) connected.push(p);
-    for (const gi of [...this.padSlots.keys()]) {
-      if (!connected.some((p) => p.index === gi)) this.padSlots.delete(gi);
+    for (const [gi, slot] of [...this.padSlots.entries()]) {
+      if (!connected.some((p) => p.index === gi)) {
+        this.padSlots.delete(gi);
+        if (this.disconnectedSlot === null) this.disconnectedSlot = slot;
+      }
     }
     for (const pad of connected) {
       if (this.padSlots.has(pad.index)) continue;
@@ -156,6 +249,14 @@ export class InputManager {
       if (s !== undefined) bySlot[s] = pad;
     }
     return bySlot;
+  }
+
+  /** Returns the 0-based player slot whose pad disconnected since the last check, or null. */
+  consumeDisconnectedSlot(): number | null {
+    this.connectedPads();
+    const s = this.disconnectedSlot;
+    this.disconnectedSlot = null;
+    return s;
   }
 
   get desiredPlayerCount(): PlayerCount {
@@ -254,12 +355,13 @@ export class InputManager {
       input.aimLockHeld = this.held(b.aimLock);
       input.swapPressed = this.pressed(b.swap);
     }
-    // Gamepad: stick/dpad move, RT/X fire, A jump, B dash, Y deflect, LB aim-lock, RB swap.
     const pad = this.connectedPads()[padIndex];
     if (pad) {
+      const dzX = clampDeadzone(this.deadzone);
+      const dzY = Math.min(0.6, dzX + 0.1);
       const ax = pad.axes[0] ?? 0; const ay = pad.axes[1] ?? 0;
-      if (Math.abs(ax) > 0.25) mx = ax > 0 ? 1 : -1;
-      if (Math.abs(ay) > 0.35) my = ay > 0 ? 1 : -1;
+      if (Math.abs(ax) > dzX) mx = ax > 0 ? 1 : -1;
+      if (Math.abs(ay) > dzY) my = ay > 0 ? 1 : -1;
       if (padButton(pad, 14)) mx = -1;
       if (padButton(pad, 15)) mx = 1;
       if (padButton(pad, 12)) my = -1;
@@ -277,8 +379,9 @@ export class InputManager {
       const jumpNow = padButton(pad, pb.jump);
       input.jumpHeld = input.jumpHeld || jumpNow;
       input.jumpPressed = input.jumpPressed || this.padEdge(padIndex, 'jump', jumpNow);
-      // R2 (7) always works as a secondary fire unless fire IS R2.
-      input.fireHeld = input.fireHeld || padButton(pad, pb.fire) || (pb.fire !== 7 && padButton(pad, 7));
+      // R2 (7) acts as secondary fire only when no other action is bound to R2.
+      const altR2Fire = isSecondaryR2FireAvailable(pb) && padButton(pad, 7);
+      input.fireHeld = input.fireHeld || padButton(pad, pb.fire) || altR2Fire;
       input.dashPressed = input.dashPressed || this.padEdge(padIndex, 'dash', padButton(pad, pb.dash));
       input.deflectPressed = input.deflectPressed || this.padEdge(padIndex, 'deflect', padButton(pad, pb.deflect));
       input.swapPressed = input.swapPressed || this.padEdge(padIndex, 'swap', padButton(pad, pb.swap));

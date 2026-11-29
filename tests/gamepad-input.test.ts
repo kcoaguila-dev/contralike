@@ -1,13 +1,17 @@
-// Gamepad robustness (Kazuo's report: controller could not jump, and
-// D-pad left felt wrong on his Android + pad setup). The input layer now:
-//  1. counts a button as pressed when only its analog `value` is reported
-//     (some Android/WebView stacks never set `pressed`),
-//  2. assigns players to CONNECTED pads in order, skipping phantom slots
-//     (a virtual pad at index 0 must not steal P1),
-//  3. reads the D-pad hat axis on non-standard pads (older stacks report
-//     the D-pad as axes[9], not buttons 12-15).
+// Gamepad robustness, TV remote exclusion, raw Sony normalization, conflict auto-swap,
+// glyph family auto-detection, smart R2 secondary fire, stick deadzone, and disconnect pause.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { InputManager, P1_BINDINGS, P2_BINDINGS } from '../src/input/input';
+import {
+  DEFAULT_PAD_BINDINGS,
+  InputManager,
+  P1_BINDINGS,
+  P2_BINDINGS,
+  PAD_PRESETS,
+  detectPadFamily,
+  isSecondaryR2FireAvailable,
+  padButtonLabel,
+  remapPadBinding,
+} from '../src/input/input';
 
 type FakeBtn = { pressed: boolean; value: number };
 function fakePad(opts: {
@@ -78,11 +82,11 @@ describe('gamepad input robustness', () => {
 
 describe('activity-based pad claiming', () => {
   it('an idle non-null pad cannot steal P1 from the pad actually being used', () => {
-    const idle = fakePad({ index: 0 }); // connected, but never any input
+    const idle = fakePad({ index: 0 });
     const active = fakePad({ index: 1, buttons: { 0: { pressed: true } }, axes: [0, 0, 0, 0] });
     const im = managerWithPads([idle, active]);
     const [p1] = im.sample(BINDINGS, 1);
-    expect(p1?.jumpPressed).toBe(true); // the ACTIVE pad claimed slot 0
+    expect(p1?.jumpPressed).toBe(true);
   });
 });
 
@@ -92,7 +96,7 @@ describe('TV remote exclusion', () => {
     const ds4 = fakePad({ index: 1, buttons: { 0: { pressed: true } }, axes: [0, 0, 0, 0] });
     const im = managerWithPads([remote, ds4]);
     const [p1] = im.sample(BINDINGS, 1);
-    expect(p1?.jumpPressed).toBe(true); // driven by the DS4, not the remote
+    expect(p1?.jumpPressed).toBe(true);
   });
 });
 
@@ -108,12 +112,61 @@ describe('raw Sony layout (unmapped DS4 over Bluetooth)', () => {
   });
 });
 
-describe('remappable pad bindings', () => {
+describe('remappable pad bindings, conflict auto-swap, presets & deadzone', () => {
   it('a remapped jump button replaces the default', () => {
     const im = managerWithPads([fakePad({ buttons: { 2: { pressed: true } } })]);
     im.padBindings = { jump: 2, fire: 0, dash: 1, deflect: 3, aimLock: 4, swap: 5 };
     const [p1] = im.sample(BINDINGS, 1);
     expect(p1?.jumpPressed).toBe(true);
-    expect(p1?.fireHeld).toBe(false); // button 0 is no longer jump; fire moved to 0 but button 2 is held
+    expect(p1?.fireHeld).toBe(false);
+  });
+
+  it('auto-swaps conflicting buttons when remapping so no two actions double-bind', () => {
+    const swapped = remapPadBinding(DEFAULT_PAD_BINDINGS, 'fire', 0);
+    expect(swapped.fire).toBe(0);
+    expect(swapped.jump).toBe(2);
+  });
+
+  it('disables secondary R2 fire when another action is bound to R2', () => {
+    expect(isSecondaryR2FireAvailable(DEFAULT_PAD_BINDINGS)).toBe(true);
+    const dashOnR2 = { ...DEFAULT_PAD_BINDINGS, dash: 7 };
+    expect(isSecondaryR2FireAvailable(dashOnR2)).toBe(false);
+    const im = managerWithPads([fakePad({ buttons: { 7: { pressed: true } } })]);
+    im.padBindings = dashOnR2;
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.dashPressed).toBe(true);
+    expect(p1?.fireHeld).toBe(false);
+  });
+
+  it('respects configurable stick deadzone and modern trigger preset', () => {
+    const im = managerWithPads([fakePad({ axes: [0.32, 0, 0, 0], buttons: { 7: { pressed: true } } })]);
+    im.deadzone = 0.4;
+    im.padBindings = { ...PAD_PRESETS.modern };
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.moveX).toBe(0);
+    expect(p1?.fireHeld).toBe(true);
+  });
+
+  it('detects PlayStation, Xbox, Switch, and Generic controller glyph families', () => {
+    expect(detectPadFamily('Sony Interactive Entertainment Wireless Controller (054c)')).toBe('playstation');
+    expect(detectPadFamily('Xbox Wireless Controller (Vendor: 045e)')).toBe('xbox');
+    expect(detectPadFamily('Nintendo Switch Pro Controller (057e)')).toBe('switch');
+    expect(detectPadFamily('Generic USB Gamepad')).toBe('generic');
+    expect(padButtonLabel(0, 'playstation')).toBe('✕');
+    expect(padButtonLabel(0, 'xbox')).toBe('A');
+    expect(padButtonLabel(0, 'switch')).toBe('B');
+  });
+
+  it('reports disconnected player slot when an active controller drops out', () => {
+    const pad = fakePad({ index: 0, buttons: { 0: { pressed: true } } });
+    const pads: (Gamepad | null)[] = [pad];
+    vi.stubGlobal('window', { addEventListener: () => undefined });
+    vi.stubGlobal('navigator', { getGamepads: () => pads });
+    const im = new InputManager();
+    im.sample(BINDINGS, 1); // claims slot 0
+    expect(im.consumeDisconnectedSlot()).toBeNull();
+    pads[0] = null; // disconnect!
+    expect(im.consumeDisconnectedSlot()).toBe(0);
+    expect(im.consumeDisconnectedSlot()).toBeNull();
   });
 });

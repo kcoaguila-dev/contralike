@@ -13,8 +13,7 @@ interface Particle { g: Graphics; vx: number; vy: number; life: number; maxLife:
 interface Ghost { sprite: Sprite; life: number }
 interface Muzzle { playerId: number; ticks: number }
 interface ExplosionRing { x: number; y: number; r: number; maxR: number; color: number; ticks: number; maxTicks: number }
-interface DustPuff { x: number; y: number; vx: number; vy: number; r: number; ticks: number; maxTicks: number }
-interface PlayerRenderFx { prevFacing: number; flipStartTick: number; dist: number; lastX: number; lean: number }
+import { stepPlayerTurnFx, turnSquash, type DustPuff, type PlayerRenderFx } from './turnFx';
 interface DeathAnim {
   sprite: Sprite;
   frames: Texture[];
@@ -24,6 +23,7 @@ interface DeathAnim {
 }
 
 const ENEMY_POOL = 48;
+const PICKUP_POOL = 16;
 const DEATH_POOL = 24;
 const PLAT_TILE_POOL = 48;
 const GHOSTS_PER_PLAYER = 5;
@@ -73,6 +73,7 @@ export class Renderer {
   private sprites: SpriteSet | null = null;
   private playerSprites = new Map<number, Sprite>();
   private enemyPool: Sprite[] = [];
+  private pickupPool: Sprite[] = [];
   private deathPool: DeathAnim[] = [];
   private ghostPools = new Map<number, Ghost[]>();
   private ghostTimer = new Map<number, number>();
@@ -119,6 +120,14 @@ export class Renderer {
       s.visible = false;
       this.spriteLayer.addChild(s);
       this.enemyPool.push(s);
+    }
+    // Pooled pixel-art weapon pickup capsules
+    for (let i = 0; i < PICKUP_POOL; i++) {
+      const s = new Sprite();
+      s.anchor.set(0.5, 0.5);
+      s.visible = false;
+      this.spriteLayer.addChild(s);
+      this.pickupPool.push(s);
     }
     // Pooled multi-frame enemy/boss death explosion sprites
     for (let i = 0; i < DEATH_POOL; i++) {
@@ -280,6 +289,19 @@ export class Renderer {
       return d.ticks > 0;
     });
     for (const p of state.players) {
+      const downed = p.locomotion.kind === 'downed';
+      if (p.alive || downed) {
+        let fx = this.playerFx.get(p.id);
+        if (!fx) {
+          fx = { prevFacing: p.facing, flipStartTick: -99, dist: 0, lastX: p.pos.x, lean: 0 };
+          this.playerFx.set(p.id, fx);
+        }
+        const puffs = stepPlayerTurnFx(
+          fx, state.tick, p.pos.x, p.facing, p.vel.x, p.locomotion.kind, downed,
+          Math.round(p.pos.x + 16), Math.round(p.pos.y + 48),
+        );
+        if (puffs.length > 0) this.dusts.push(...puffs);
+      }
       if (!p.alive || p.locomotion.kind !== 'dash') continue;
       const s = this.playerSprite(p.id);
       if (!s) continue;
@@ -483,22 +505,44 @@ export class Renderer {
         }
         continue;
       }
-      this.entG.rect(r.x - 4, r.y - 6, r.w + 8, 6).fill(0x334155);
-      this.entG.rect(r.x - 4, r.y + r.h, r.w + 8, 6).fill(0x334155);
+      const emitterCol = hz.active ? 0xff2244 : hz.telegraphing ? 0xfbbf24 : 0x475569;
+      for (const ey of [r.y - 8, r.y + r.h]) {
+        this.entG.rect(r.x - 6, ey, r.w + 12, 8).fill(0x0f172a);
+        this.entG.rect(r.x - 5, ey + 1, r.w + 10, 6).fill(0x334155);
+        this.entG.rect(r.x - 3, ey + 1, r.w + 6, 2).fill(0x64748b);
+        this.entG.rect(r.x + 1, ey + 3, Math.max(4, r.w - 2), 3).fill(emitterCol);
+      }
       if (hz.active) {
-        this.entG.rect(r.x, r.y, r.w, r.h).fill({ color: 0xff2244, alpha: 0.85 });
+        const flicker = state.tick % 2 === 0 ? 0.92 : 0.76;
+        this.entG.rect(r.x - 1, r.y, r.w + 2, r.h).fill({ color: 0xff2244, alpha: 0.35 });
+        this.entG.rect(r.x + 1, r.y, Math.max(4, r.w - 2), r.h).fill({ color: 0xff2244, alpha: flicker });
         this.entG.rect(r.x + 4, r.y, Math.max(2, r.w - 8), r.h).fill(0xffffff);
       } else if (hz.telegraphing) {
         this.entG.moveTo(r.x + r.w / 2, r.y).lineTo(r.x + r.w / 2, r.y + r.h)
-          .stroke({ color: 0xff8a75, width: 1.5, alpha: 0.7 });
+          .stroke({ color: 0xfbbf24, width: 1.5, alpha: 0.75 });
       }
     }
+    let pkIdx = 0;
     for (const pk of state.pickups) {
       if (!pk.active) continue;
-      const pulse = 3 + Math.sin(state.tick / 9 + pk.id) * 1.5;
-      this.entG.circle(pk.pos.x + 12, pk.pos.y + 12, 11 + pulse).stroke({ color: 0xffe066, width: 2 });
-      this.entG.rect(pk.pos.x + 4, pk.pos.y + 7, 16, 10).fill(0xffe066);
+      const bob = Math.sin(state.tick / 10 + pk.id) * 2.5;
+      const cx = Math.round(pk.pos.x + 12);
+      const cy = Math.round(pk.pos.y + 12 + bob);
+      const auraCol = pk.weapon === 'laser' ? 0x38dcf8 : pk.weapon === 'arc' ? 0xa3ff5c : pk.weapon === 'spread' ? 0xff6e40 : pk.weapon === 'flame' ? 0xff8c42 : 0xffe066;
+      const pulse = 12 + Math.sin(state.tick / 8 + pk.id) * 2;
+      this.entG.circle(cx, cy, pulse).stroke({ color: auraCol, width: 1.5, alpha: 0.55 });
+      this.entG.ellipse(cx, pk.pos.y + 24, 9, 2.5).fill({ color: 0x05070a, alpha: 0.55 });
+      const pt = this.tex(`pickup_${pk.weapon}` as SpriteName);
+      if (pt && pkIdx < this.pickupPool.length) {
+        const sp = this.pickupPool[pkIdx++]!;
+        sp.texture = pt;
+        sp.position.set(cx, cy);
+        sp.visible = true;
+      } else {
+        this.entG.rect(cx - 8, cy - 5, 16, 10).fill(auraCol);
+      }
     }
+    for (let i = pkIdx; i < this.pickupPool.length; i++) this.pickupPool[i]!.visible = false;
     for (const e of state.enemies) {
       if (!e.alive) continue;
       if (e.kind === 'sniper' && e.telegraphTicks > 2) {
@@ -583,38 +627,13 @@ export class Renderer {
         const feetY = Math.round(y + 48);
         let scaleY = 1;
         let rotation = 0;
-        // Turn feel (renderer-only, per run-and-gun craft research):
-        // run phase is DISTANCE-driven so it never jumps on a flip and
-        // stops dead against walls; a facing change plays a 3-tick
-        // squash, a brief back-lean, and a skid-dust burst sprayed in
-        // the OLD travel direction.
-        let fx = this.playerFx.get(p.id);
-        if (!fx) { fx = { prevFacing: p.facing, flipStartTick: -99, dist: 0, lastX: x, lean: 0 }; this.playerFx.set(p.id, fx); }
-        fx.dist += Math.abs(x - fx.lastX);
-        fx.lastX = x;
-        if (p.facing !== fx.prevFacing) {
-          const oldFacing = fx.prevFacing;
-          fx.prevFacing = p.facing;
-          fx.flipStartTick = state.tick;
-          if (p.locomotion.kind === 'run') {
-            for (let i = 0; i < 5; i++) {
-              this.dusts.push({
-                x: feetX - oldFacing * 6, y: feetY - 2 - Math.random() * 3,
-                vx: oldFacing * (0.5 + Math.random() * 1.1), vy: -(0.25 + Math.random() * 0.65),
-                r: 1.6 + Math.random() * 1.8, ticks: 12 + Math.floor(Math.random() * 7), maxTicks: 18,
-              });
-            }
-          }
-        }
-        const flipAge = state.tick - fx.flipStartTick;
-        let squashX = 1; let squashY = 1;
-        if (flipAge === 0) { squashX = 0.62; squashY = 1.12; }
-        else if (flipAge === 1) { squashX = 0.85; squashY = 1.05; }
-        else if (flipAge === 2) { squashX = 1.04; squashY = 0.98; }
-        const leanTarget = downed ? 0 : (p.vel.x / 2.7) * 0.055 + (flipAge < 4 ? -p.facing * 0.075 * (1 - flipAge / 4) : 0);
-        fx.lean += (leanTarget - fx.lean) * 0.4;
+        // Read fixed-60Hz turn-feel state (updated in stepFx, refresh-rate-independent).
+        const fx = this.playerFx.get(p.id);
+        const flipAge = fx ? state.tick - fx.flipStartTick : 99;
+        const { x: squashX, y: squashY } = turnSquash(flipAge);
+        const dist = fx ? fx.dist : 0;
         if (p.locomotion.kind === 'run' && runStrip) {
-          s.texture = runStrip[Math.floor(fx.dist / 13) % runStrip.length]!;
+          s.texture = runStrip[Math.floor(dist / 13) % runStrip.length]!;
         } else if (p.locomotion.kind === 'jump' && jumpStrip) {
           s.texture = jumpStrip[p.locomotion.rising ? 0 : Math.min(1, jumpStrip.length - 1)]!;
         } else if (baseTex) {
@@ -622,7 +641,7 @@ export class Renderer {
           if (p.locomotion.kind === 'crouch') scaleY = 0.72;
         }
         if (downed) { rotation = 0.45 * p.facing; scaleY = 0.85; }
-        else rotation = fx.lean;
+        else rotation = fx ? fx.lean : 0;
         s.position.set(feetX, feetY);
         s.scale.set(p.facing * squashX, scaleY * squashY);
         s.rotation = rotation;
@@ -646,18 +665,48 @@ export class Renderer {
       void playerHurtbox;
     }
 
-    // T4 — projectiles.
+    // T4 — stylized arcade projectiles (distinct silhouettes per weapon).
     this.projG.clear();
     for (const pr of state.projectiles) {
       if (!pr.active) continue;
       const x = pr.prevPos.x + (pr.pos.x - pr.prevPos.x) * alpha;
       const y = pr.prevPos.y + (pr.pos.y - pr.prevPos.y) * alpha;
-      const col = !pr.fromPlayer ? 0xff3355 : pr.deflected ? 0x67e8f9
-        : pr.weapon === 'laser' ? 0x67e8f9 : pr.weapon === 'arc' ? 0xb6ff6e
-        : pr.weapon === 'spread' ? 0xff8a5c : pr.weapon === 'flame' ? 0xff8c42 : 0xffe066;
-      const r = pr.weapon === 'arc' ? 6 : pr.weapon === 'flame' ? 5 : 3.5;
-      this.projG.circle(x, y, r + 1.2).fill(0x0a0a0a);
-      this.projG.circle(x, y, r).fill(col);
+      const spd = Math.hypot(pr.vel.x, pr.vel.y) || 1;
+      const dx = pr.vel.x / spd;
+      const dy = pr.vel.y / spd;
+      if (!pr.fromPlayer) {
+        const pulse = state.tick % 6 < 3 ? 4.2 : 3.6;
+        this.projG.circle(x, y, pulse + 1.3).fill(0x0a0a0a);
+        this.projG.circle(x, y, pulse).fill(0xff3355);
+        this.projG.circle(x, y, 1.8).fill(0xfff1f2);
+      } else if (pr.weapon === 'laser' || pr.deflected) {
+        const len = pr.deflected ? 10 : 16;
+        this.projG.moveTo(x - dx * len, y - dy * len).lineTo(x + dx * 4, y + dy * 4)
+          .stroke({ color: 0x0a0a0a, width: 6 });
+        this.projG.moveTo(x - dx * len, y - dy * len).lineTo(x + dx * 4, y + dy * 4)
+          .stroke({ color: 0x38dcf8, width: 4 });
+        this.projG.moveTo(x - dx * (len * 0.8), y - dy * (len * 0.8)).lineTo(x + dx * 3, y + dy * 3)
+          .stroke({ color: 0xffffff, width: 1.6 });
+      } else if (pr.weapon === 'arc') {
+        this.projG.circle(x, y, 6.8).fill(0x0a0a0a);
+        this.projG.circle(x, y, 5.5).fill(0x84cc16);
+        this.projG.circle(x - 1, y - 1, 2.6).fill(0xecfccb);
+      } else if (pr.weapon === 'flame') {
+        const fr = 5 + Math.sin(state.tick * 0.9 + x) * 1.1;
+        this.projG.circle(x, y, fr + 1.2).fill(0x0a0a0a);
+        this.projG.circle(x, y, fr).fill(0xff6a00);
+        this.projG.circle(x, y, fr * 0.5).fill(0xffe066);
+      } else if (pr.weapon === 'spread') {
+        this.projG.circle(x, y, 5).fill(0x0a0a0a);
+        this.projG.circle(x, y, 3.8).fill(0xff6e40);
+        this.projG.circle(x, y, 1.8).fill(0xfff3a6);
+      } else {
+        this.projG.moveTo(x - dx * 8, y - dy * 8).lineTo(x + dx * 3, y + dy * 3)
+          .stroke({ color: 0x0a0a0a, width: 5.2 });
+        this.projG.moveTo(x - dx * 8, y - dy * 8).lineTo(x + dx * 3, y + dy * 3)
+          .stroke({ color: 0xffe066, width: 3.2 });
+        this.projG.circle(x + dx * 2, y + dy * 2, 1.6).fill(0xffffff);
+      }
     }
 
     // FX — muzzle flashes, shockwave explosion rings, and biome weather.

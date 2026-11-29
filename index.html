@@ -42,15 +42,15 @@
   #hud .down { color: #ff5d73; font-size: 8.5px; }
   #stage { position: relative; width: 960px; max-width: 96vw; }
   canvas { width: 100%; height: auto; display: block; border: 2px solid #262c36; image-rendering: pixelated; }
-  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(8,10,14,.88); text-align: center; padding: 18px; overflow-y: auto; }
-  .overlay h2 { font-family: var(--px-font); font-size: 24px; letter-spacing: .08em; margin: 0 0 10px; color: #f5f7fa; text-shadow: 3px 3px 0 #05070a; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(8,10,14,.90); text-align: center; padding: 14px 18px; overflow-y: auto; }
+  .overlay h2 { font-family: var(--px-font); font-size: 22px; letter-spacing: .08em; margin: 0 0 8px; color: #f5f7fa; text-shadow: 3px 3px 0 #05070a; }
   .overlay p { color: #cbd5e1; max-width: 64ch; line-height: 1.35; margin: 4px 0; font-size: 18px; }
-  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 12px; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
   /* 16-bit pixel-bevel buttons */
   .overlay button {
     background: #ff4d2e; color: #fff; border: 2px solid #05070a;
     box-shadow: inset -2px -2px 0 #991b1b, inset 2px 2px 0 #ff8a75, 3px 3px 0 #05070a;
-    padding: 10px 16px; font-family: var(--px-font); font-size: 10px; letter-spacing: .05em; cursor: pointer;
+    padding: 9px 14px; font-family: var(--px-font); font-size: 9.5px; letter-spacing: .05em; cursor: pointer;
   }
   .overlay button:hover { filter: brightness(1.1); }
   .overlay button:active { transform: translate(2px, 2px); box-shadow: inset -1px -1px 0 #991b1b, inset 1px 1px 0 #ff8a75, 1px 1px 0 #05070a; }
@@ -68,17 +68,18 @@
   .stage-btn.selected { border-color: #22d3ee !important; box-shadow: inset 0 0 0 1px #22d3ee, 2px 2px 0 #05070a !important; }
   .stage-btn .s-meta { display: block; font-family: var(--mono-font); font-size: 15px; color: #9ba5b4; margin-top: 3px; }
   .stage-btn .medal { color: #ffe066; }
-  .menu-cols { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 14px; width: 100%; max-width: 760px; text-align: left; margin-top: 8px; }
-  .menu-box { background: #141a24; border: 2px solid #334155; box-shadow: 3px 3px 0 #05070a; padding: 12px; }
-  .menu-box h3 { margin: 0 0 8px; font-family: var(--px-font); font-size: 9.5px; letter-spacing: .06em; color: #67e8f9; }
-  .tab-row { display: flex; gap: 6px; margin-bottom: 8px; }
-  .tab-btn { padding: 5px 10px !important; font-size: 8.5px !important; }
+  .menu-cols { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 12px; width: 100%; max-width: 780px; text-align: left; margin-top: 6px; }
+  .menu-box { background: #141a24; border: 2px solid #334155; box-shadow: 3px 3px 0 #05070a; padding: 10px 12px; text-align: left; }
+  .menu-box h3 { margin: 0 0 7px; font-family: var(--px-font); font-size: 9px; letter-spacing: .06em; color: #67e8f9; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .pad-badge { background: #0e1013; border: 1px solid #22d3ee; color: #ffe066; padding: 2px 6px; font-size: 8px; }
+  .tab-row { display: flex; gap: 6px; margin-bottom: 7px; flex-wrap: wrap; }
+  .tab-btn { padding: 5px 9px !important; font-size: 8px !important; }
   .tab-btn.active { background: #22d3ee !important; color: #05070a !important; box-shadow: inset -2px -2px 0 #0e7490, inset 2px 2px 0 #a5f3fc, 2px 2px 0 #05070a !important; }
   .tab-btn.p2tab.active { background: #ff8a3c !important; color: #05070a !important; box-shadow: inset -2px -2px 0 #9a3412, inset 2px 2px 0 #fed7aa, 2px 2px 0 #05070a !important; }
-  .slider-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; font-size: 18px; }
-  .slider-row input[type=range] { width: 145px; accent-color: #22d3ee; }
+  .slider-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 5px 0; font-size: 18px; }
+  .slider-row input[type=range] { width: 145px; accent-color: #22d3ee; cursor: pointer; }
   .bind-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-  .pad-focus { outline: 3px solid #ffe066 !important; outline-offset: 2px; filter: brightness(1.4); }
+  .pad-focus { outline: 3px solid #ffe066 !important; outline-offset: 2px; }
   .dg-btn { fill: #141a24; stroke: #475569; stroke-width: 2; }
   .dg-btn.on { fill: #0e7490; stroke: #ffe066; }
   .dg-sym { fill: #e2e8f0; font-size: 13px; text-anchor: middle; dominant-baseline: central; }
@@ -139,7 +140,7 @@
         <div class="slider-row"><span>Master</span><input id="volMaster" type="range" min="0" max="100" /></div>
         <div class="slider-row"><span>BGM</span><input id="volBgm" type="range" min="0" max="100" /></div>
         <div class="slider-row"><span>SFX</span><input id="volSfx" type="range" min="0" max="100" /></div>
-        <div class="btn-row" style="justify-content:flex-start;margin-top:8px">
+        <div class="btn-row" style="justify-content:flex-start;margin-top:6px">
           <button id="muteBtn" class="alt">TOGGLE MUTE</button>
         </div>
       </div>
@@ -150,18 +151,27 @@
           <button id="tabP2" class="alt tab-btn p2tab">P2 KEYS</button>
         </div>
         <div id="bindGrid" class="bind-grid"></div>
-        <div class="btn-row" style="justify-content:flex-start;margin-top:8px">
+        <div class="btn-row" style="justify-content:flex-start;margin-top:6px">
           <button id="resetBindsBtn" class="alt">RESET DEFAULTS</button>
         </div>
       </div>
     </div>
-    <div class="menu-box" style="margin-top:10px;width:100%;max-width:760px">
-      <h3>GAMEPAD BINDINGS (CLICK, THEN PRESS A PAD BUTTON)</h3>
-      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
-        <div style="flex:1;min-width:250px">
+    <div class="menu-box" style="margin-top:8px;width:100%;max-width:780px">
+      <h3>
+        <span>GAMEPAD BINDINGS (SELECT, THEN PRESS BUTTON · AUTO-SWAP)</span>
+        <span id="padFamilyBadge" class="pad-badge">PLAYSTATION</span>
+      </h3>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
+        <div style="flex:1;min-width:260px">
+          <div class="tab-row">
+            <button id="presetClassicBtn" class="alt tab-btn">CLASSIC ARCADE</button>
+            <button id="presetModernBtn" class="alt tab-btn">MODERN TRIGGER</button>
+            <button id="resetPadBindsBtn" class="alt tab-btn">RESET</button>
+          </div>
           <div id="padBindGrid" class="bind-grid"></div>
-          <div class="btn-row" style="justify-content:flex-start;margin-top:8px">
-            <button id="resetPadBindsBtn" class="alt">RESET PAD DEFAULTS</button>
+          <div class="slider-row" style="margin-top:8px">
+            <span id="deadzoneLabel">Stick Deadzone: 25%</span>
+            <input id="padDeadzone" type="range" min="10" max="50" step="5" value="25" />
           </div>
         </div>
         <svg viewBox="0 0 360 200" style="width:340px;max-width:100%" role="img" aria-label="Controller map">
@@ -179,7 +189,7 @@
           <rect x="150" y="60" width="60" height="17" rx="3" class="dg-btn" data-dg="17" />
           <circle cx="138" cy="86" r="6" class="dg-btn" data-dg="8" />
           <circle cx="222" cy="86" r="6" class="dg-btn" data-dg="9" />
-          <text x="180" y="93" class="dg-label" text-anchor="middle">PAUSE = OPTIONS</text>
+          <text x="180" y="93" class="dg-label" text-anchor="middle" id="dg-pause">PAUSE = OPTIONS</text>
           <g id="dg-dpad">
             <rect x="88" y="82" width="14" height="42" rx="3" class="dg-btn" />
             <rect x="74" y="96" width="42" height="14" rx="3" class="dg-btn" />
@@ -189,10 +199,10 @@
           <text x="152" y="162" class="dg-label" text-anchor="middle">MOVE</text>
           <circle cx="216" cy="128" r="17" class="dg-btn" />
           <circle cx="180" cy="152" r="7" class="dg-btn" data-dg="16" />
-          <circle cx="298" cy="76" r="13" class="dg-btn" data-dg="3" /><text x="298" y="77" class="dg-sym">△</text>
-          <circle cx="324" cy="102" r="13" class="dg-btn" data-dg="1" /><text x="324" y="103" class="dg-sym">○</text>
-          <circle cx="298" cy="128" r="13" class="dg-btn" data-dg="0" /><text x="298" y="129" class="dg-sym">✕</text>
-          <circle cx="272" cy="102" r="13" class="dg-btn" data-dg="2" /><text x="272" y="103" class="dg-sym">□</text>
+          <circle cx="298" cy="76" r="13" class="dg-btn" data-dg="3" /><text x="298" y="77" class="dg-sym" id="dg-s3">△</text>
+          <circle cx="324" cy="102" r="13" class="dg-btn" data-dg="1" /><text x="324" y="103" class="dg-sym" id="dg-s1">○</text>
+          <circle cx="298" cy="128" r="13" class="dg-btn" data-dg="0" /><text x="298" y="129" class="dg-sym" id="dg-s0">✕</text>
+          <circle cx="272" cy="102" r="13" class="dg-btn" data-dg="2" /><text x="272" y="103" class="dg-sym" id="dg-s2">□</text>
           <text x="298" y="58" class="dg-label" text-anchor="middle" id="dg-l3">DEFLECT</text>
           <text x="343" y="106" class="dg-label" id="dg-l1">DASH</text>
           <text x="298" y="158" class="dg-label" text-anchor="middle" id="dg-l0">JUMP</text>
@@ -200,9 +210,9 @@
         </svg>
       </div>
     </div>
-    <div class="menu-box" style="margin-top:10px;width:100%;max-width:760px">
-      <h3>GAMEPAD (LIVE) — PRESS A BUTTON, SEE ITS NUMBER</h3>
-      <div id="padDebug" style="white-space:pre-line;font-size:16px;line-height:1.45">No gamepad detected — press any button on the pad.</div>
+    <div class="menu-box" style="margin-top:8px;width:100%;max-width:780px">
+      <h3>GAMEPAD (LIVE) — D-PAD MOVES FOCUS · LEFT/RIGHT ADJUSTS SLIDERS · BACK CLOSES</h3>
+      <div id="padDebug" style="white-space:pre-line;font-size:15px;line-height:1.4">No gamepad detected — press any button on the pad.</div>
     </div>
     <div class="btn-row">
       <button id="resumeBtn">RESUME</button>
@@ -225,7 +235,7 @@
   </div>
 </div>
 <footer>
-  Fixed 60 Hz deterministic sim · 1–4P local co-op with mid-battle revives &amp; drop-pod catch-up · 6 handcrafted biomes · Esc for Pause / Audio / P1 &amp; P2 Key Remap.
+  Fixed 60 Hz deterministic sim · 1–4P local co-op with mid-battle revives &amp; drop-pod catch-up · 6 handcrafted biomes · Esc / Options for Pause, Audio &amp; Controls.
 </footer>
 </div>
 <script type="module" src="/src/main.ts"></script>

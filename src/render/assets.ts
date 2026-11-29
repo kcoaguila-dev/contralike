@@ -5,7 +5,8 @@ import type { EnemyKind } from '../sim/types';
 TextureStyle.defaultOptions.scaleMode = 'nearest';
 
 export type EnemySpriteKey = EnemyKind | 'boss_2' | 'boss_3' | 'boss_4' | 'boss_5' | 'boss_6';
-export type SpriteName = 'p1' | 'p2' | EnemySpriteKey;
+export type PickupSpriteName = 'pickup_blaster' | 'pickup_spread' | 'pickup_laser' | 'pickup_arc' | 'pickup_flame';
+export type SpriteName = 'p1' | 'p2' | EnemySpriteKey | PickupSpriteName;
 export type StripName = 'p1_run' | 'p2_run' | 'p1_jump' | 'p2_jump';
 
 export interface BiomeTileTextures {
@@ -48,6 +49,11 @@ const FILES: Record<SpriteName, string> = {
   boss_4: 'boss_4.png',
   boss_5: 'boss_5.png',
   boss_6: 'boss_6.png',
+  pickup_blaster: 'pickup_blaster.png',
+  pickup_spread: 'pickup_spread.png',
+  pickup_laser: 'pickup_laser.png',
+  pickup_arc: 'pickup_arc.png',
+  pickup_flame: 'pickup_flame.png',
 };
 
 const STRIPS: Record<StripName, { file: string; frameW: number; frameH: number }> = {
