@@ -52,6 +52,12 @@ tests/invariants.test.ts Headless proof of the spec invariants
 - Level JSON/script data for Stages 2–6 in `src/data/`.
 - HUD/VFX polish in `render/renderer.ts` + SFX voices in `audio/synth.ts`.
 
+## Gate 2 art pipeline (landed ahead of Phase 3's full sprite pass)
+
+- Source sheets live in `raw_assets/` (`heroes.png`, `enemies.png`, `ui_stage_target.png`) on a `#00FF00` chroma background.
+- `python3 scripts/slice_sprites.py` keys the green (greenness ramp + despill, max edge green-excess ≤ 6/255), detects sprites as connected components (merges detached fragments, splits touching sprites at the weakest column with a gutter, removes the one foreign sliver in the boss crop), and exports bottom-center-anchored PNGs at the sim's exact sprite footprints into `public/assets/sprites/` (`p1`/`p2` 32×48, `runner` 30×36, `rifleman`/`sniper` 30×44, `turret` 34×30, `miniboss` 76×84, `boss` 110×110). Base orientation faces RIGHT; the renderer mirrors with `scale.x = facing`.
+- `src/render/assets.ts` preloads via Pixi `Assets.load()` with `scaleMode: 'nearest'` globally; any missing file resolves to `null` and the renderer falls back to the Gate 1 greybox shape for that entity. Sprites are pooled, `anchor.set(0.5, 1)`, integer-snapped. Animation is procedural for now (run bob/lean, crouch squash 0.72, jump tilt, dash afterimage ghosts, white hit-flash via a shared ColorMatrixFilter, muzzle flashes, rain overlay, crane/girder parallax). The boss bar is segmented, screen-space on `hudG`, shown only while the boss is on camera.
+
 ## Phased build plan
 
 - **Phase 1 (this push):** architecture + playable greybox vertical slice — Stage 1 (4 beats, miniboss, 3-phase boss), 1P/2P co-op, all invariant tests green.

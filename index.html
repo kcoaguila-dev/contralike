@@ -11,9 +11,24 @@
   header { width: 960px; max-width: 96vw; display: flex; justify-content: space-between; align-items: baseline; padding: 14px 4px 8px; }
   h1 { font-size: 22px; letter-spacing: .14em; margin: 0; }
   h1 span { color: #ff4d2e; }
-  #hud { width: 960px; max-width: 96vw; display: flex; gap: 18px; flex-wrap: wrap; padding: 6px 4px 10px; font-family: ui-monospace, monospace; font-size: 13px; color: #d4dae3; }
-  #hud b { color: #67e8f9; font-weight: 600; }
-  #hud .p2 b { color: #ff8a3c; }
+  #hud { width: 960px; max-width: 96vw; display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; padding: 6px 4px 10px; font-family: ui-monospace, monospace; font-size: 13px; color: #d4dae3; }
+  /* 16-bit neo-arcade player panels: hard pixel border + inner shadow line */
+  #hud .panel { display: flex; align-items: center; gap: 10px; background: #141a24; border: 2px solid #22d3ee; box-shadow: 0 0 0 2px #05070a, inset 0 0 0 1px rgba(0,0,0,.65); padding: 5px 10px; }
+  #hud .panel.p2 { border-color: #ff8a3c; }
+  #hud .panel.score { border-color: #39434f; margin-left: auto; color: #9ba5b4; }
+  #hud .panel.score b { color: #ffe066; font-weight: 600; }
+  #hud .pname { font-weight: 700; letter-spacing: .08em; color: #f5f7fa; }
+  #hud .panel.p1 .pname { color: #22d3ee; }
+  #hud .panel.p2 .pname { color: #ff8a3c; }
+  #hud .hearts { font-size: 15px; letter-spacing: 2px; }
+  #hud .heart { color: #ff5d73; text-shadow: 1px 1px 0 #5c1020; }
+  #hud .heart.off { color: #39434f; text-shadow: none; }
+  #hud .diamond { color: #67e8f9; }
+  #hud .diamond.off { color: #39434f; }
+  #hud .slots { display: flex; gap: 4px; }
+  #hud .slot { border: 1px solid #39434f; color: #9ba5b4; font-size: 10.5px; padding: 2px 6px; letter-spacing: .06em; background: #0e1013; }
+  #hud .slot.active { border-color: #ffe066; color: #ffe066; box-shadow: inset 0 0 0 1px rgba(255,224,102,.35); }
+  #hud .down { color: #ff5d73; font-weight: 700; font-size: 11.5px; }
   #stage { position: relative; width: 960px; max-width: 96vw; }
   canvas { width: 100%; height: auto; display: block; border: 1px solid #262c36; }
   .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(10,12,16,.82); text-align: center; padding: 24px; }

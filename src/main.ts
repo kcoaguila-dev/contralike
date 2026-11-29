@@ -8,6 +8,7 @@ import { TUNING } from './data/tuning';
 import type { DifficultyMode, WorldState } from './sim/types';
 import { InputManager, loadBindings } from './input/input';
 import { Renderer } from './render/renderer';
+import { loadSprites } from './render/assets';
 import { SynthAudio } from './audio/synth';
 
 const FIXED_MS = FIXED_DT * 1000;
@@ -60,13 +61,20 @@ window.addEventListener('keydown', (e) => {
 });
 
 function hud(): void {
+  // 16-bit neo-arcade panels (ui_stage_target): pixel-bordered P1 cyan /
+  // P2 amber boxes, segmented hearts (single diamond in Classic), and
+  // primary/reserve weapon slots with the active one highlighted.
   const parts = world.players.map((p) => {
-    const w = p.weapons[p.activeSlot] ?? 'blaster';
-    const hp = world.mode === 'classic' ? (p.alive ? '◆' : '✕') : '♥'.repeat(Math.max(0, p.hp)) + '·'.repeat(Math.max(0, 3 - p.hp));
-    const state = p.locomotion.kind === 'downed' ? ' DOWNED — revive me!' : p.alive ? '' : ' …';
-    return `<span class="${p.id === 1 ? 'p2' : ''}">P${p.id + 1} <b>${hp}</b> ${w.toUpperCase()}${state}</span>`;
+    const hearts = world.mode === 'classic'
+      ? `<span class="diamond${p.alive ? '' : ' off'}">◆</span>`
+      : Array.from({ length: 3 }, (_, i) => `<span class="heart${i < p.hp ? '' : ' off'}">♥</span>`).join('');
+    const slots = p.weapons.map((w, i) =>
+      `<span class="slot${i === p.activeSlot ? ' active' : ''}">${w ? w.toUpperCase() : '——'}</span>`).join('');
+    const state = p.locomotion.kind === 'downed' ? '<span class="down">DOWN — REVIVE!</span>' : p.alive ? '' : '<span class="down">OUT</span>';
+    return `<div class="panel ${p.id === 1 ? 'p2' : 'p1'}"><span class="pname">P${p.id + 1}</span><span class="hearts">${hearts}</span><span class="slots">${slots}</span>${state}</div>`;
   });
-  hudEl.innerHTML = `${parts.join('')} <span>SCORE <b>${world.score}</b></span> <span>${world.stageComplete ? 'CLEAR!' : world.gameOver ? 'GAME OVER' : `CAM ${Math.round(world.camera.x)}`}</span>`;
+  const status = world.stageComplete ? 'CLEAR!' : world.gameOver ? 'GAME OVER' : `CAM ${Math.round(world.camera.x)}`;
+  hudEl.innerHTML = `${parts.join('')}<div class="panel score"><span>SCORE <b>${world.score}</b></span><span>${status}</span></div>`;
 }
 
 let last = performance.now();
@@ -108,6 +116,7 @@ function frame(now: number): void {
       }
       step(world, inputs);
       // Consume the per-tick event queue: audio + particles + banner.
+      renderer.handleEvents(world.events, world);
       for (const ev of world.events) {
         if (ev.type === 'HIT_CONFIRMED' && ev.killed) renderer.burst(ev.x, ev.y, 0xff4d2e, 8);
         if (ev.type === 'PARRY_DEFLECT') renderer.burst(ev.x, ev.y, 0x67e8f9, 6);
@@ -141,7 +150,9 @@ function frame(now: number): void {
 
 async function boot(): Promise<void> {
   const host = document.getElementById('game');
+  const spritePromise = loadSprites(); // parallel with renderer init
   if (host) await renderer.init(host);
+  renderer.attachSprites(await spritePromise);
   window.__GAME_DEBUG__ = {
     world: () => world,
     stepTicks: (n: number) => { for (let i = 0; i < n; i++) step(world, []); },
