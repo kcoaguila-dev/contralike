@@ -231,6 +231,89 @@ describe('boss phases & difficulty modes', () => {
   });
 });
 
+describe('audit regressions (Phase 1 fix pass)', () => {
+  it('1. piercing laser damages the same enemy exactly once per shot', async () => {
+    const { spawnProjectile } = await import('../src/sim/projectiles');
+    const w = createWorld();
+    w.enemies = w.enemies.filter((e) => e.kind === 'rifleman');
+    const e = w.enemies[0]!;
+    e.pos.x = 400; e.pos.y = GROUND_Y - 44;
+    const hp0 = e.hp;
+    spawnProjectile(w.projectiles, {
+      x: 360, y: e.pos.y + 22, vx: 980, vy: 0, damage: 2,
+      fromPlayer: true, ownerId: 0, weapon: 'laser', piercing: true,
+    });
+    for (let i = 0; i < 16; i++) step(w, [inp({})]);
+    expect(e.hp).toBe(hp0 - 2); // one hit of 2, not one per tick inside the AABB
+  });
+
+  it('2. runner contact damages a vulnerable player, never during dash i-frames', () => {
+    const w = createWorld();
+    const p = w.players[0]!;
+    settle(w);
+    w.enemies = w.enemies.filter((e) => e.kind === 'runner');
+    const r = w.enemies[0]!;
+    r.pos.x = p.pos.x; r.pos.y = p.pos.y + 6;
+    const hp0 = p.hp;
+    step(w, [inp({})]);
+    expect(p.hp).toBe(hp0 - 1); // contact damage landed
+    // Now dash through the same runner: i-frames must absorb contact.
+    p.hp = hp0; p.invulnTicks = 0;
+    step(w, [inp({ dashPressed: true, moveX: 1 })]);
+    expect(p.locomotion.kind).toBe('dash');
+    for (let i = 0; i < 4; i++) { r.pos.x = p.pos.x; r.pos.y = p.pos.y + 6; step(w, [inp({ moveX: 1 })]); }
+    expect(p.hp).toBe(hp0);
+  });
+
+  it('3. arc grenade exploding on the floor splashes a nearby enemy', async () => {
+    const { spawnProjectile } = await import('../src/sim/projectiles');
+    const w = createWorld();
+    w.enemies = w.enemies.filter((e) => e.kind === 'turret');
+    const t = w.enemies[0]!;
+    t.pos.x = 600; t.pos.y = GROUND_Y - 30;
+    const hp0 = t.hp;
+    // Grenade falls at x=580 — never inside the turret AABB (600..634);
+    // only the floor explosion can hurt it.
+    spawnProjectile(w.projectiles, {
+      x: 580, y: 430, vx: 0, vy: 320, damage: 3,
+      fromPlayer: true, ownerId: 0, weapon: 'arc', aoeRadius: 54,
+    });
+    for (let i = 0; i < 14; i++) step(w, [inp({})]);
+    expect(t.hp).toBeLessThan(hp0);
+  });
+
+  it('4. deflect pressed 3 ticks before the bullet arrives still parries it', () => {
+    const w = createWorld();
+    const p = w.players[0]!;
+    settle(w);
+    const shot = w.projectiles.find((pr) => !pr.active)!;
+    shot.active = true; shot.fromPlayer = false; shot.ownerId = 99;
+    // 69px ahead of the player's centre: at 300px/s it enters deflect range
+    // (54px) after ~3 ticks — inside the 6-tick melee_deflect window.
+    shot.pos.x = p.pos.x + 16 + 69; shot.pos.y = p.pos.y + 24;
+    shot.vel.x = -300; shot.vel.y = 0; shot.damage = 1; shot.lifeTicks = 99;
+    step(w, [inp({ deflectPressed: true })]);
+    for (let i = 0; i < 7; i++) step(w, [inp({})]);
+    expect(shot.fromPlayer).toBe(true); // parried mid-window, not just on the press tick
+    expect(w.events.some((ev) => ev.type === 'PARRY_DEFLECT') || shot.deflected).toBe(true);
+  });
+
+  it('5. fast-falling body below a one-way platform does not snap up onto it', async () => {
+    const { resolveVertical } = await import('../src/sim/collision');
+    const plat = [{ rect: { x: 0, y: 400, w: 200, h: 14 }, oneWay: true }];
+    // Feet already 40px below the platform top, falling at 900 px/s.
+    // Buggy tolerance (velY+2 = 902px) snaps it up; correct per-tick
+    // tolerance is 900/60+2 = 17px, so no snap may occur.
+    const res = resolveVertical({ x: 50, y: 400 + 40 - 48, w: 20, h: 48 }, 400, 900, plat, false);
+    expect(res.grounded).toBe(false);
+    expect(res.y).toBe(400 + 40 - 48);
+    // Sanity: a genuine landing (feet 10px past the top) still grounds.
+    const land = resolveVertical({ x: 50, y: 400 + 10 - 48, w: 20, h: 48 }, 395, 900, plat, false);
+    expect(land.grounded).toBe(true);
+    expect(land.y).toBe(400 - 48);
+  });
+});
+
 describe('determinism & architecture', () => {
   it('same seed + same inputs -> identical hash after 600 ticks', () => {
     const run = (): string => {

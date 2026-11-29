@@ -42,13 +42,13 @@ export function resolveVertical(
     const r = plat.rect;
     const overlapX = body.x < r.x + r.w && body.x + body.w > r.x;
     if (!overlapX) continue;
-    if (velY >= 0 && feet >= r.y && feet <= r.y + Math.max(14, velY + 2)) {
+    if (velY >= 0 && feet >= r.y && feet <= r.y + Math.max(14, velY / 60 + 2)) {
       if (plat.oneWay && (dropThrough || prevFeetY > r.y + 1)) continue;
       y = r.y - body.h;
       grounded = true;
     } else if (!plat.oneWay && velY < 0) {
       const head = y;
-      if (head <= r.y + r.h && head >= r.y + r.h - Math.max(14, -velY + 2)) {
+      if (head <= r.y + r.h && head >= r.y + r.h - Math.max(14, -velY / 60 + 2)) {
         y = r.y + r.h;
       }
     }

@@ -43,6 +43,17 @@ export function createWorld(opts: CreateOpts = {}): WorldState {
   return world;
 }
 
+/** Arc-grenade splash: every living enemy inside aoeRadius takes full damage. */
+function explodeAoe(world: WorldState, pr: WorldState['projectiles'][number]): void {
+  for (const e of world.enemies) {
+    if (!e.alive) continue;
+    const d = Math.hypot(e.pos.x + e.w / 2 - pr.pos.x, e.pos.y + e.h / 2 - pr.pos.y);
+    if (d <= pr.aoeRadius + e.w / 2) damageEnemy(world, e, pr.damage, true);
+  }
+  world.hitStopTicks = Math.max(world.hitStopTicks, 2);
+  world.shakeTicks = Math.max(world.shakeTicks, 4);
+}
+
 function stepProjectiles(world: WorldState): void {
   for (const pr of world.projectiles) {
     if (!pr.active) continue;
@@ -63,19 +74,21 @@ function stepProjectiles(world: WorldState): void {
       let consumed = false;
       for (const e of world.enemies) {
         if (!e.alive) continue;
+        if (pr.hitIds.includes(e.id)) continue; // piercing: each enemy at most once per shot
         if (!pointInAabb(pr.pos.x, pr.pos.y, enemyAabb(e))) continue;
+        pr.hitIds.push(e.id);
         if (pr.aoeRadius > 0) {
-          for (const e2 of world.enemies) {
-            if (!e2.alive) continue;
-            const d = Math.hypot(e2.pos.x + e2.w / 2 - pr.pos.x, e2.pos.y + e2.h / 2 - pr.pos.y);
-            if (d <= pr.aoeRadius + e2.w / 2) damageEnemy(world, e2, pr.damage, true);
-          }
+          explodeAoe(world, pr);
           consumed = true; break;
         }
         damageEnemy(world, e, pr.damage, pr.piercing || pr.deflected || pr.weapon === 'laser');
         world.hitStopTicks = Math.max(world.hitStopTicks, 2); // 2-3 frame hit-stop
         world.shakeTicks = Math.max(world.shakeTicks, 3);
         if (!pr.piercing) { consumed = true; break; }
+      }
+      if (!consumed && hitWall && pr.aoeRadius > 0) {
+        explodeAoe(world, pr); // grenades splash on floors/walls too, not only on direct hits
+        consumed = true;
       }
       if (consumed || hitWall) pr.active = false;
     } else {
@@ -87,6 +100,25 @@ function stepProjectiles(world: WorldState): void {
           pr.active = false;
           break;
         }
+      }
+    }
+  }
+}
+
+/**
+ * Contact damage: a living enemy overlapping the player's (forgiving)
+ * hurtbox deals 1 damage. damagePlayer() respects invulnTicks, so dash
+ * i-frames pass straight through a charging runner unharmed.
+ */
+function stepContactDamage(world: WorldState): void {
+  for (const p of world.players) {
+    if (!p.alive || p.locomotion.kind === 'downed') continue;
+    const hb = playerHurtbox(p);
+    for (const e of world.enemies) {
+      if (!e.alive) continue;
+      if (aabbOverlap(hb, enemyAabb(e))) {
+        damagePlayer(world, p, 1);
+        break; // one contact hit per player per tick (hitstun i-frames gate the rest)
       }
     }
   }
@@ -210,6 +242,7 @@ export function step(world: WorldState, inputs: PlayerInput[]): void {
   world.players.forEach((p, i) => stepPlayer(world, p, list[i] ?? NEUTRAL_INPUT));
   for (const e of [...world.enemies]) stepEnemy(world, e);
   world.enemies = world.enemies.filter((e) => e.alive);
+  stepContactDamage(world);
   stepProjectiles(world);
   stepPickups(world);
   stepCoop(world);

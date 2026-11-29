@@ -19,6 +19,7 @@ export class Renderer {
   private entG = new Graphics();
   private projG = new Graphics();
   private fxG = new Graphics();
+  private hudG = new Graphics(); // screen-space: child of stage, never camera-offset
   private particles: Particle[] = [];
   private bossLabel = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 13, fill: 0xff8a75 } });
   private ready = false;
@@ -28,6 +29,7 @@ export class Renderer {
     el.appendChild(this.app.canvas);
     this.world.addChild(this.bgG, this.platG, this.entG, this.projG, this.fxG);
     this.app.stage.addChild(this.world);
+    this.app.stage.addChild(this.hudG);
     this.bossLabel.position.set(480, 12);
     this.bossLabel.anchor.set(0.5, 0);
     this.app.stage.addChild(this.bossLabel);
@@ -58,6 +60,7 @@ export class Renderer {
   draw(state: WorldState, alpha: number): void {
     if (!this.ready) return;
     const camX = state.camera.x;
+    this.hudG.clear();
     this.bossLabel.visible = false; // re-enabled below only while a boss is on camera
     const shake = state.shakeTicks > 0 ? (Math.random() - 0.5) * 5 : 0;
     const shakeY = state.shakeTicks > 0 ? (Math.random() - 0.5) * 4 : 0;
@@ -113,14 +116,15 @@ export class Renderer {
         }
       }
       if ((e.kind === 'boss' || e.kind === 'miniboss') && e.alive) {
-        const w = 320;
-        this.entG.rect(320, 26, w, 9).fill(0x1f2937);
-        this.entG.rect(320, 26, w * Math.max(0, e.hp / e.maxHp), 9).fill(0xff4d2e);
-        // Screen-space boss name only while the boss is actually on camera —
-        // the playtest caught it showing at spawn, 3,000px from the arena.
+        // Boss name + HP bar are screen-space (hudG on the stage, matching
+        // bossLabel) and appear only while the boss is actually on camera —
+        // the playtest caught them showing at spawn, 3,000px from the arena.
         const onCamera = x + e.w > camX && x < camX + state.camera.w;
         this.bossLabel.visible = onCamera;
         if (onCamera) {
+          const w = 320;
+          this.hudG.rect(320, 26, w, 9).fill(0x1f2937);
+          this.hudG.rect(320, 26, w * Math.max(0, e.hp / e.maxHp), 9).fill(0xff4d2e);
           this.bossLabel.text = `${e.kind === 'boss' ? 'DOCKYARD LEVIATHAN' : 'HARBOUR GUARDIAN'} — PHASE ${e.phase}`;
         }
       }

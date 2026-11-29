@@ -9,7 +9,7 @@ export function createProjectilePool(): Projectile[] {
     pool.push({
       active: false, pos: { x: 0, y: 0 }, prevPos: { x: 0, y: 0 }, vel: { x: 0, y: 0 },
       damage: 0, fromPlayer: true, ownerId: 0, weapon: 'blaster', piercing: false,
-      gravityScale: 0, aoeRadius: 0, lifeTicks: 0, deflected: false,
+      gravityScale: 0, aoeRadius: 0, lifeTicks: 0, deflected: false, hitIds: [],
     });
   }
   return pool;
@@ -31,6 +31,7 @@ export function spawnProjectile(pool: Projectile[], o: SpawnOpts): Projectile | 
     p.weapon = o.weapon; p.piercing = o.piercing ?? false;
     p.gravityScale = o.gravityScale ?? 0; p.aoeRadius = o.aoeRadius ?? 0;
     p.lifeTicks = o.lifeTicks ?? 240; p.deflected = false;
+    p.hitIds.length = 0; // pooled slot reuse: forget the previous shot's hits
     return p;
   }
   return null; // pool exhausted: drop the shot, never allocate

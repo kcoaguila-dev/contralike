@@ -224,8 +224,10 @@ export function stepPlayer(world: WorldState, p: PlayerState, input: PlayerInput
   if (input.deflectPressed && p.deflectCooldownTicks <= 0 && p.combat.kind !== 'hitstun') {
     p.combat = { kind: 'melee_deflect', ticksLeft: 6 };
     p.deflectCooldownTicks = msToTicks(TUNING.deflectCooldownMs);
-    tryDeflect(world, p);
   }
+  // The parry window is the full 6 ticks of melee_deflect, not just the
+  // press tick: a bullet entering range mid-swing is still deflected.
+  if (p.combat.kind === 'melee_deflect') tryDeflect(world, p);
   if (input.fireHeld && p.fireCooldownTicks <= 0 && p.combat.kind !== 'hitstun' && p.combat.kind !== 'melee_deflect') {
     fireWeapon(world, p);
   }

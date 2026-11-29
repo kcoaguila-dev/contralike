@@ -1,8 +1,10 @@
 // Entry point: fixed-timestep loop (rule 2).
 // Real frame time is accumulated (spikes clamped), the sim steps at a locked
 // 60 Hz, and the renderer interpolates prevPos -> currPos by the leftover alpha.
-import { FIXED_DT, MAX_FRAME_SPIKE_MS } from './sim/constants';
+import { FIXED_DT, MAX_FRAME_SPIKE_MS, msToTicks } from './sim/constants';
 import { createWorld, step } from './sim/sim';
+import { createPlayer } from './sim/player';
+import { TUNING } from './data/tuning';
 import type { DifficultyMode, WorldState } from './sim/types';
 import { InputManager, loadBindings } from './input/input';
 import { Renderer } from './render/renderer';
@@ -82,13 +84,26 @@ function frame(now: number): void {
     while (acc >= FIXED_MS && steps < 5) {
       const inputs = input.sample(bindings, world.playerCount);
       // Late P2 join: Enter pressed after start adds player 2 live.
+      // No throwaway world: spawn P2 directly on P1's (legal) position with
+      // spawn protection, scale a living boss to co-op HP, and pair up any
+      // weapon pickups still waiting ahead of the camera.
       if (input.p2Joined && world.playerCount === 1 && inputs.length > 1) {
-        const fresh = createWorld({ mode: world.mode, playerCount: 2 });
-        world.players.push(fresh.players[1]!);
+        const p1 = world.players[0]!;
+        const p2 = createPlayer(1, p1.pos.x, p1.pos.y);
+        p2.invulnTicks = msToTicks(1500);
+        world.players.push(p2);
         world.playerCount = 2;
-        const p2 = world.players[1]!;
-        p2.pos.x = world.players[0]!.pos.x + 50;
-        p2.prevPos.x = p2.pos.x;
+        for (const e of world.enemies) {
+          if (e.kind === 'boss' && e.alive) {
+            e.hp = Math.round(e.hp * TUNING.bossHpCoopScale);
+            e.maxHp = Math.round(e.maxHp * TUNING.bossHpCoopScale);
+          }
+        }
+        for (const pk of [...world.pickups]) {
+          if (pk.active && pk.paired && pk.pos.x > world.camera.x + world.camera.w) {
+            world.pickups.push({ id: pk.id + 500, pos: { x: pk.pos.x + 44, y: pk.pos.y }, weapon: pk.weapon, active: true, paired: true });
+          }
+        }
         bannerEl.textContent = 'P2 JOINED';
       }
       step(world, inputs);

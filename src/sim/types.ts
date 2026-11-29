@@ -110,6 +110,8 @@ export interface Projectile {
   aoeRadius: number;
   lifeTicks: number;
   deflected: boolean;
+  /** Enemy ids this projectile has already damaged (piercing shots hit each enemy at most once). Cleared on pool reuse. */
+  hitIds: number[];
 }
 
 export interface Pickup {
