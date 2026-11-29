@@ -1,10 +1,10 @@
-// World orchestration: createWorld + the pure step(world, inputs, dt).
-// dt is accepted for the contract but the sim is fixed at 60 Hz — callers
-// accumulate real time and call step once per FIXED_DT (see main.ts).
+// World orchestration: createWorld + pure 60 Hz step(world, inputs).
+// Supports 6 stages, moving/crumbling platforms, timed laser grids, 7 enemy archetypes,
+// 6 bespoke stage bosses, and 1-4P local co-op.
 import { getStage } from '../data/stages';
 import { TUNING } from '../data/tuning';
 import { FIXED_DT, msToTicks } from './constants';
-import { aabbOverlap, enemyAabb, playerHurtbox, pointInAabb } from './collision';
+import { aabbOverlap, enemyAabb, playerBody, playerHurtbox, pointInAabb } from './collision';
 import { createEnemy, damageEnemy, stepEnemy } from './enemies';
 import { createPlayer, damagePlayer, stepPlayer } from './player';
 import { createProjectilePool } from './projectiles';
@@ -31,7 +31,22 @@ export function createWorld(opts: CreateOpts = {}): WorldState {
     tick: 0, timeMs: 0, mode: opts.mode ?? 'standard', playerCount,
     players,
     enemies: [], projectiles: createProjectilePool(), pickups: [],
-    platforms: stage.platforms.map((p) => ({ rect: { ...p.rect }, oneWay: p.oneWay })),
+    platforms: stage.platforms.map((p) => ({
+      rect: { ...p.rect },
+      oneWay: p.oneWay,
+      ...(p.motion ? { motion: { ...p.motion, originX: p.rect.x, originY: p.rect.y, dx: 0, dy: 0 } } : {}),
+      ...(p.crumble ? { crumble: { ...p.crumble } } : {}),
+    })),
+    hazards: (stage.hazards ?? []).map((h, idx) => ({
+      id: idx + 1,
+      kind: h.kind,
+      rect: { ...h.rect },
+      periodTicks: h.periodTicks,
+      activeTicks: h.activeTicks,
+      phaseOffset: h.phaseOffset,
+      active: false,
+      telegraphing: false,
+    })),
     camera: { x: 0, y: 0, w: TUNING.viewportW, h: TUNING.viewportH },
     events: [], rngState: (opts.seed ?? 1337) | 0,
     score: 0, checkpointX: 40, checkpointIndex: -1,
@@ -39,8 +54,7 @@ export function createWorld(opts: CreateOpts = {}): WorldState {
     hitStopTicks: 0, graceTicks: msToTicks(TUNING.spawnGraceMs), shakeTicks: 0, levelLength: stage.length,
   };
   stage.enemies.forEach((s, i) => {
-    const e = createEnemy(i + 1, s.kind, s.x, s.y, playerCount, stage.bossHpBonus);
-    world.enemies.push(e);
+    world.enemies.push(createEnemy(i + 1, s.kind, s.x, s.y, playerCount, stage.bossHpBonus));
   });
   stage.pickups.forEach((s, i) => {
     const copies = s.paired ? Math.min(playerCount, 4) : 1;
@@ -55,6 +69,60 @@ export function createWorld(opts: CreateOpts = {}): WorldState {
     }
   });
   return world;
+}
+
+function stepPlatformsAndHazards(world: WorldState): void {
+  const tSec = world.tick / 60;
+  for (const plat of world.platforms) {
+    if (plat.motion) {
+      const m = plat.motion;
+      const oldX = plat.rect.x;
+      const oldY = plat.rect.y;
+      const offset = Math.sin(tSec * m.speed) * m.range;
+      if (m.axis === 'x') plat.rect.x = m.originX + offset;
+      else plat.rect.y = m.originY + offset;
+      m.dx = plat.rect.x - oldX;
+      m.dy = plat.rect.y - oldY;
+      // Carry any grounded player standing on this moving platform.
+      for (const p of world.players) {
+        if (!p.alive || !p.grounded) continue;
+        const b = playerBody(p);
+        const onTop = Math.abs(b.y + b.h - oldY) <= 4 && b.x < oldX + plat.rect.w && b.x + b.w > oldX;
+        if (onTop) {
+          p.pos.x += m.dx;
+          p.pos.y += m.dy;
+        }
+      }
+    }
+    if (plat.crumble) {
+      const c = plat.crumble;
+      if (c.state === 'solid') {
+        // Trigger shake when any grounded player steps on this bridge.
+        const stepped = world.players.some((p) => {
+          if (!p.alive || !p.grounded) return false;
+          const b = playerBody(p);
+          return Math.abs(b.y + b.h - plat.rect.y) <= 4 && b.x < plat.rect.x + plat.rect.w && b.x + b.w > plat.rect.x;
+        });
+        if (stepped) { c.state = 'shaking'; c.ticksLeft = 36; } // 0.6s warning shake
+      } else if (c.state === 'shaking') {
+        if (--c.ticksLeft <= 0) { c.state = 'gone'; c.ticksLeft = 180; } // 3.0s respawn
+      } else if (c.state === 'gone') {
+        if (--c.ticksLeft <= 0) { c.state = 'solid'; c.ticksLeft = 0; }
+      }
+    }
+  }
+
+  for (const hz of world.hazards) {
+    const phase = (world.tick + hz.phaseOffset) % hz.periodTicks;
+    hz.active = phase < hz.activeTicks;
+    hz.telegraphing = !hz.active && phase >= hz.periodTicks - 24;
+    if (hz.active) {
+      for (const p of world.players) {
+        if (!p.alive || p.invulnTicks > 0 || p.locomotion.kind === 'downed') continue;
+        if (aabbOverlap(playerHurtbox(p), hz.rect)) damagePlayer(world, p, 1);
+      }
+    }
+  }
 }
 
 function explodeAoe(world: WorldState, pr: Projectile): void {
@@ -77,7 +145,7 @@ function stepProjectiles(world: WorldState): void {
     }
     let hitWall = false;
     for (const plat of world.platforms) {
-      if (plat.oneWay) continue;
+      if (plat.oneWay || plat.crumble?.state === 'gone') continue;
       if (pointInAabb(pr.pos.x, pr.pos.y, plat.rect)) { hitWall = true; break; }
     }
     if (pr.fromPlayer) {
@@ -91,7 +159,7 @@ function stepProjectiles(world: WorldState): void {
           consumed = true; break;
         }
         if (pr.piercing) pr.hitIds.push(e.id);
-        damageEnemy(world, e, pr.damage, pr.piercing || pr.deflected || pr.weapon === 'laser');
+        damageEnemy(world, e, pr.damage, pr.piercing || pr.deflected || pr.weapon === 'laser', pr.prevPos.x);
         world.hitStopTicks = Math.max(world.hitStopTicks, 2);
         world.shakeTicks = Math.max(world.shakeTicks, 3);
         if (!pr.piercing) { consumed = true; break; }
@@ -148,7 +216,6 @@ function stepPickups(world: WorldState): void {
 
 function stepCoop(world: WorldState): void {
   if (world.playerCount < 2) return;
-  // Find rightmost living, non-downed lead teammate for drop-pod catch-up.
   let leadTeammate = world.players.find((q) => q.alive && q.locomotion.kind !== 'downed') ?? null;
   for (const q of world.players) {
     if (q.alive && q.locomotion.kind !== 'downed' && (!leadTeammate || q.pos.x > leadTeammate.pos.x)) {
@@ -157,7 +224,6 @@ function stepCoop(world: WorldState): void {
   }
 
   for (const p of world.players) {
-    // Mid-battle revive: any living teammate within radius channels revive (capped at 1.5x for 2+ helpers).
     if (p.locomotion.kind === 'downed') {
       const helpers = world.players.filter((q) =>
         q.id !== p.id && q.alive && q.locomotion.kind !== 'downed' &&
@@ -177,7 +243,6 @@ function stepCoop(world: WorldState): void {
         p.reviveProgressTicks = Math.max(0, p.reviveProgressTicks - 1);
       }
     }
-    // No screen-drag deaths: snagged behind camera > 2 s -> drop-pod onto lead teammate.
     if (p.alive && p.locomotion.kind !== 'downed' && leadTeammate && leadTeammate.id !== p.id) {
       if (p.pos.x + p.spriteW < world.camera.x - 8) p.offscreenTicks++;
       else p.offscreenTicks = 0;
@@ -205,7 +270,6 @@ function stepRespawns(world: WorldState): void {
 
   for (const p of world.players) {
     if (p.alive || p.locomotion.kind === 'downed') continue;
-    // Co-op bleed-out: a dead teammate stays out until survivors reach a NEW checkpoint.
     if (world.playerCount >= 2 && world.checkpointIndex <= p.deathCheckpoint) continue;
     if (world.playerCount === 1 && world.mode === 'classic') {
       if (!world.gameOver) { world.gameOver = true; world.events.push({ type: 'GAME_OVER' }); }
@@ -254,6 +318,7 @@ export function step(world: WorldState, inputs: PlayerInput[]): void {
   if (world.hitStopTicks > 0) { world.hitStopTicks--; world.tick++; return; }
   world.tick++;
   world.timeMs += FIXED_DT * 1000;
+  stepPlatformsAndHazards(world);
   const list = inputs.length > 0 ? inputs : [NEUTRAL_INPUT];
   world.players.forEach((p, i) => stepPlayer(world, p, list[i] ?? NEUTRAL_INPUT));
   // Spawn grace: enemies hold position for the first seconds of a run so
@@ -271,7 +336,6 @@ export function step(world: WorldState, inputs: PlayerInput[]): void {
   if (world.shakeTicks > 0) world.shakeTicks--;
 }
 
-/** Deterministic hash for replay/determinism tests. */
 export function hashWorld(world: WorldState): string {
   let h = 2166136261 >>> 0;
   const mix = (n: number) => { h ^= (n | 0); h = Math.imul(h, 16777619); };

@@ -1,6 +1,4 @@
 // PixiJS v8 sprite & horizontal strip loader for Gate 2/3 art.
-// Forces nearest-neighbor scaling globally and per-texture, and fails soft
-// to null so missing assets cleanly fall back to base sprites or greyboxes.
 import { Assets, Rectangle, Texture, TextureStyle } from 'pixi.js';
 import type { EnemyKind } from '../sim/types';
 
@@ -21,6 +19,9 @@ const FILES: Record<SpriteName, string> = {
   rifleman: 'rifleman.png',
   turret: 'turret.png',
   sniper: 'sniper.png',
+  shield_trooper: 'shield_trooper.png',
+  jetpack_drone: 'jetpack_drone.png',
+  flamethrower: 'flamethrower.png',
   miniboss: 'miniboss.png',
   boss: 'boss.png',
   boss_2: 'boss_2.png',

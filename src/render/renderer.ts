@@ -1,6 +1,6 @@
 // PixiJS v8 renderer — reads sim state only, never mutates it.
-// Supports 6 biome themes, 1-4P co-op palettes + overhead pips, multi-frame
-// horizontal strips with graceful base-sprite fallback, and 60 Hz-locked VFX.
+// Supports 6 tiled biome themes, moving/crumbling platforms, laser grid hazards,
+// bespoke boss attack telegraphs, multi-stage explosions, and 1-4P animated sprites.
 import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Text } from 'pixi.js';
 import { getStage } from '../data/stages';
 import type { WorldState } from '../sim/types';
@@ -11,12 +11,12 @@ import type { SpriteName, SpriteSet, StripName } from './assets';
 interface Particle { g: Graphics; vx: number; vy: number; life: number; maxLife: number }
 interface Ghost { sprite: Sprite; life: number }
 interface Muzzle { playerId: number; ticks: number }
+interface ExplosionRing { x: number; y: number; r: number; maxR: number; color: number; ticks: number; maxTicks: number }
 
 const ENEMY_POOL = 48;
 const GHOSTS_PER_PLAYER = 5;
 
 const PLAYER_COLORS = [0x22d3ee, 0xff8a3c, 0x34d399, 0xf472b6] as const;
-// P1 & P2 use dedicated sprites (white tint); P3 & P4 reuse p1.png with emerald/magenta tint.
 const PLAYER_TINTS = [0xffffff, 0xffffff, 0x7ef7c4, 0xf9a8d4] as const;
 
 const WHITE_FLASH = new ColorMatrixFilter();
@@ -37,8 +37,9 @@ export class Renderer {
   private spriteLayer = new Container();
   private projG = new Graphics();
   private fxG = new Graphics();
-  private hudG = new Graphics(); // screen-space: child of stage, never camera-offset
+  private hudG = new Graphics();
   private particles: Particle[] = [];
+  private rings: ExplosionRing[] = [];
   private bossLabel = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 13, fill: 0xff8a75 } });
   private ready = false;
 
@@ -47,7 +48,7 @@ export class Renderer {
   private enemyPool: Sprite[] = [];
   private ghostPools = new Map<number, Ghost[]>();
   private ghostTimer = new Map<number, number>();
-  private flashes = new Map<number, number>(); // enemyId -> 60 Hz ticks left
+  private flashes = new Map<number, number>();
   private muzzles: Muzzle[] = [];
 
   async init(el: HTMLElement): Promise<void> {
@@ -112,7 +113,6 @@ export class Renderer {
     return s;
   }
 
-  /** Helper used by main.ts to switch BGM to boss theme when boss/miniboss is visible. */
   isBossOnCamera(state: WorldState): boolean {
     const camX = state.camera.x;
     for (const e of state.enemies) {
@@ -127,18 +127,27 @@ export class Renderer {
     for (const ev of events) {
       if (ev.type === 'HIT_CONFIRMED') {
         this.flashes.set(ev.enemyId, 2);
+        if (ev.killed) {
+          this.rings.push({ x: ev.x, y: ev.y, r: 4, maxR: 34, color: 0xff8a3c, ticks: 14, maxTicks: 14 });
+        }
       } else if (ev.type === 'WEAPON_FIRE') {
         if (ev.weapon !== 'enemy') this.muzzles.push({ playerId: ev.playerId, ticks: 3 });
+      } else if (ev.type === 'PARRY_DEFLECT') {
+        this.rings.push({ x: ev.x, y: ev.y, r: 4, maxR: 26, color: 0x67e8f9, ticks: 10, maxTicks: 10 });
       }
     }
   }
 
-  /** Advance render-side VFX once per fixed 60 Hz sim tick. */
   stepFx(state: WorldState): void {
     for (const [id, ticks] of this.flashes) {
       if (ticks <= 1) this.flashes.delete(id); else this.flashes.set(id, ticks - 1);
     }
     this.muzzles = this.muzzles.filter((m) => --m.ticks > 0);
+    this.rings = this.rings.filter((rg) => {
+      rg.ticks--;
+      rg.r = rg.maxR * (1 - rg.ticks / rg.maxTicks);
+      return rg.ticks > 0;
+    });
     for (const p of state.players) {
       if (!p.alive || p.locomotion.kind !== 'dash') continue;
       const s = this.playerSprite(p.id);
@@ -229,17 +238,40 @@ export class Renderer {
       this.bgG.moveTo(gx + 40, 92).lineTo(gx + 80, 69).stroke({ color: th.bgFar, width: 4 });
     }
 
-    // T2 — biome platforms with bright top edges.
+    // T2 — tiled biome platforms (rivets, moving hazard stripes, crumbling jitter).
     this.platG.clear();
     for (const pl of state.platforms) {
+      if (pl.crumble?.state === 'gone') continue;
       const r = pl.rect;
-      this.platG.rect(r.x, r.y, r.w, r.h).fill(pl.oneWay ? th.platOneWay : th.platSolid);
-      this.platG.rect(r.x, r.y, r.w, 3).fill(pl.oneWay ? th.edgeOneWay : th.edgeSolid);
-      this.platG.rect(r.x, r.y + 3, r.w, 1).fill(0x10151d);
+      const jx = pl.crumble?.state === 'shaking' ? (state.tick % 2 === 0 ? -2 : 2) : 0;
+      const rx = r.x + jx;
+      this.platG.rect(rx, r.y, r.w, r.h).fill(pl.oneWay ? th.platOneWay : th.platSolid);
+      const topCol = pl.crumble?.state === 'shaking' ? 0xfbbf24 : pl.motion ? 0xf59e0b : pl.oneWay ? th.edgeOneWay : th.edgeSolid;
+      this.platG.rect(rx, r.y, r.w, 3).fill(topCol);
+      this.platG.rect(rx, r.y + 3, r.w, 1).fill(0x10151d);
+      // Tile seams & rivet accents along visible platforms.
+      const startTile = Math.max(rx, Math.floor((camX - 40) / 32) * 32);
+      const endTile = Math.min(rx + r.w, camX + state.camera.w + 40);
+      for (let tx = startTile; tx < endTile; tx += 32) {
+        this.platG.rect(tx, r.y + 4, 1, Math.min(r.h - 4, 18)).fill({ color: 0x0a0d12, alpha: 0.45 });
+        this.platG.rect(tx + 6, r.y + 7, 3, 2).fill({ color: topCol, alpha: 0.35 });
+      }
     }
 
-    // Pickups, sniper telegraphs, revive rings.
+    // Hazards (timed laser grids) + pickups + telegraphs.
     this.entG.clear();
+    for (const hz of state.hazards) {
+      const r = hz.rect;
+      this.entG.rect(r.x - 4, r.y - 6, r.w + 8, 6).fill(0x334155);
+      this.entG.rect(r.x - 4, r.y + r.h, r.w + 8, 6).fill(0x334155);
+      if (hz.active) {
+        this.entG.rect(r.x, r.y, r.w, r.h).fill({ color: 0xff2244, alpha: 0.85 });
+        this.entG.rect(r.x + 4, r.y, Math.max(2, r.w - 8), r.h).fill(0xffffff);
+      } else if (hz.telegraphing) {
+        this.entG.moveTo(r.x + r.w / 2, r.y).lineTo(r.x + r.w / 2, r.y + r.h)
+          .stroke({ color: 0xff8a75, width: 1.5, alpha: 0.7 });
+      }
+    }
     for (const pk of state.pickups) {
       if (!pk.active) continue;
       const pulse = 3 + Math.sin(state.tick / 9 + pk.id) * 1.5;
@@ -247,11 +279,24 @@ export class Renderer {
       this.entG.rect(pk.pos.x + 4, pk.pos.y + 7, 16, 10).fill(0xffe066);
     }
     for (const e of state.enemies) {
-      if (e.kind === 'sniper' && e.telegraphTicks > 2 && e.alive) {
+      if (!e.alive) continue;
+      if (e.kind === 'sniper' && e.telegraphTicks > 2) {
         const target = state.players.find((p) => p.alive && p.locomotion.kind !== 'downed');
         if (target) {
           this.entG.moveTo(e.pos.x + e.w / 2, e.pos.y + 16).lineTo(target.pos.x + 16, target.pos.y + 24)
             .stroke({ color: 0xff2222, width: 1, alpha: 0.65 });
+        }
+      }
+      // Bespoke boss attack telegraphs (fair visual tells).
+      if (e.kind === 'boss' && e.telegraphTicks > 0) {
+        if (e.attackKind === 'claw_slam') {
+          this.entG.rect(camX, e.pos.y + e.h - 14, state.camera.w, 6).fill({ color: 0xff4d2e, alpha: 0.35 });
+        } else if (e.attackKind === 'rail_charge') {
+          this.entG.moveTo(e.pos.x, e.pos.y + e.h / 2).lineTo(camX + 40, e.pos.y + e.h / 2)
+            .stroke({ color: 0xfbbf24, width: 3, alpha: 0.7 });
+        } else if (e.attackKind === 'laser_sweep') {
+          this.entG.moveTo(e.pos.x + e.w / 2, e.pos.y + e.h / 2).lineTo(camX, e.pos.y + e.h / 2)
+            .stroke({ color: 0xff2244, width: 2, alpha: 0.8 });
         }
       }
     }
@@ -273,10 +318,7 @@ export class Renderer {
         s.filters = flash ? [WHITE_FLASH] : null;
         s.alpha = 1;
       } else if (!t) {
-        const col = e.kind === 'boss' ? 0xff4d2e : e.kind === 'miniboss' ? 0xd94f30
-          : e.kind === 'sniper' ? 0xc084fc : e.kind === 'turret' ? 0x94a3b8
-          : e.kind === 'runner' ? 0xf87171 : 0xe2e8f0;
-        this.entG.rect(x, y, e.w, e.h).fill(col);
+        this.entG.rect(x, y, e.w, e.h).fill(0xf87171);
       }
       if ((e.kind === 'boss' || e.kind === 'miniboss') && e.alive) {
         const onCamera = x + e.w > camX && x < camX + state.camera.w;
@@ -299,12 +341,11 @@ export class Renderer {
     }
     for (let i = poolIdx; i < this.enemyPool.length; i++) this.enemyPool[i]!.visible = false;
 
-    // Hide sprites for player slots beyond current playerCount (e.g., after reset).
     for (const [id, sp] of this.playerSprites) {
       if (id >= state.players.length) sp.visible = false;
     }
 
-    // T3 — players (1-4P) with optional strip animation + procedural fallback.
+    // T3 — players (1-4P) with real 6-frame run & 2-frame jump strips.
     for (const p of state.players) {
       const s = this.playerSprite(p.id);
       const x = p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha;
@@ -329,32 +370,18 @@ export class Renderer {
           s.texture = jumpStrip[p.locomotion.rising ? 0 : Math.min(1, jumpStrip.length - 1)]!;
         } else if (baseTex) {
           s.texture = baseTex;
-          if (p.locomotion.kind === 'run') {
-            feetY -= Math.round(Math.abs(Math.sin(state.tick / 3 + p.id * 2)) * 2);
-            rotation = 0.06 * p.facing;
-          } else if (p.locomotion.kind === 'crouch') {
-            scaleY = 0.72;
-          } else if (p.locomotion.kind === 'jump') {
-            rotation = (p.locomotion.rising ? -0.07 : 0.07) * p.facing;
-          }
+          if (p.locomotion.kind === 'crouch') scaleY = 0.72;
         }
-        if (downed) {
-          rotation = 0.45 * p.facing;
-          scaleY = 0.85;
-        }
+        if (downed) { rotation = 0.45 * p.facing; scaleY = 0.85; }
         s.position.set(feetX, feetY);
         s.scale.set(p.facing, scaleY);
         s.rotation = rotation;
         s.tint = downed ? 0x8a94a3 : pTint;
         s.alpha = blink ? 0.35 : 1;
         s.filters = null;
-      } else {
-        if (!blink) {
-          this.entG.rect(x + 4, y + (downed ? 30 : 6), 24, downed ? 12 : 36).fill(downed ? 0x6b7280 : pColor);
-          this.entG.rect(x + 8, y + (downed ? 26 : 0), 16, 12).fill(downed ? 0x4b5563 : 0xf5f7fa);
-        }
+      } else if (!blink) {
+        this.entG.rect(x + 4, y + (downed ? 30 : 6), 24, downed ? 12 : 36).fill(downed ? 0x6b7280 : pColor);
       }
-      // Subtle colored overhead pip in 3P-4P co-op for instant readability.
       if (state.playerCount >= 3 && !downed) {
         this.entG.rect(Math.round(x + 12), Math.round(y - 8), 8, 3).fill(pColor);
       }
@@ -383,8 +410,12 @@ export class Renderer {
       this.projG.circle(x, y, r).fill(col);
     }
 
-    // FX — muzzle flashes + biome weather.
+    // FX — muzzle flashes, shockwave explosion rings, and biome weather.
     this.fxG.clear();
+    for (const rg of this.rings) {
+      const a = Math.max(0, rg.ticks / rg.maxTicks);
+      this.fxG.circle(rg.x, rg.y, rg.r).stroke({ color: rg.color, width: 2.5, alpha: a });
+    }
     for (const mz of this.muzzles) {
       const p = state.players[mz.playerId];
       if (!p || !p.alive) continue;

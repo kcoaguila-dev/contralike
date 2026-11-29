@@ -31,15 +31,15 @@ export interface AimDir { x: number; y: number }
 
 export interface PlayerInput {
   moveX: -1 | 0 | 1;
-  moveY: -1 | 0 | 1; // -1 = up (aim up / jump context), 1 = down (crouch / drop)
+  moveY: -1 | 0 | 1;
   jumpHeld: boolean;
   jumpPressed: boolean;
   fireHeld: boolean;
   dashPressed: boolean;
   deflectPressed: boolean;
-  aimLockHeld: boolean; // stand-and-aim lock: move input becomes aim input
+  aimLockHeld: boolean;
   swapPressed: boolean;
-  reviveHeld: boolean; // same as standing near partner; explicit for pads
+  reviveHeld: boolean;
 }
 
 export const NEUTRAL_INPUT: PlayerInput = {
@@ -65,20 +65,38 @@ export interface PlayerState {
   dashCooldownTicks: number;
   deflectCooldownTicks: number;
   fireCooldownTicks: number;
-  invulnTicks: number; // dash i-frames, respawn, drop-pod
-  weapons: [WeaponId, WeaponId | null]; // [primary, reserve]
+  invulnTicks: number;
+  weapons: [WeaponId, WeaponId | null];
   activeSlot: 0 | 1;
-  offscreenTicks: number; // for co-op catch-up teleport
+  offscreenTicks: number;
   reviveProgressTicks: number;
-  respawnTicks: number; // counts down to checkpoint respawn when dead
-  deathCheckpoint: number; // checkpoint index when this player died (co-op bleed-out gate)
+  respawnTicks: number;
+  deathCheckpoint: number;
   score: number;
-  /** Visual sprite bounds are 32x48; the hurtbox is much smaller (see collision.ts). */
   spriteW: 32;
   spriteH: 48;
 }
 
-export type EnemyKind = 'runner' | 'rifleman' | 'turret' | 'sniper' | 'miniboss' | 'boss';
+export type EnemyKind =
+  | 'runner'
+  | 'rifleman'
+  | 'turret'
+  | 'sniper'
+  | 'shield_trooper'
+  | 'jetpack_drone'
+  | 'flamethrower'
+  | 'miniboss'
+  | 'boss';
+
+export type BossAttackKind =
+  | 'idle'
+  | 'volley'
+  | 'claw_slam'
+  | 'rail_charge'
+  | 'mortar_rain'
+  | 'ice_wave'
+  | 'teleport_ring'
+  | 'laser_sweep';
 
 export interface EnemyState {
   id: number;
@@ -90,11 +108,15 @@ export interface EnemyState {
   alive: boolean;
   facing: 1 | -1;
   fireCooldownTicks: number;
-  visibleTicks: number; // ticks AABB has been inside camera viewport (300 ms gate)
-  telegraphTicks: number; // sniper laser telegraph
+  visibleTicks: number; // 300 ms viewport firing gate
+  telegraphTicks: number; // sniper / boss attack telegraph
   phase: number; // boss/miniboss phase, 1-based
   phaseTicks: number;
+  attackKind: BossAttackKind;
+  attackTicks: number;
+  attackCycle: number;
   spawnX: number;
+  spawnY: number;
   armored: boolean;
 }
 
@@ -104,10 +126,10 @@ export interface Projectile {
   vel: Vec;
   damage: number;
   fromPlayer: boolean;
-  ownerId: number; // player id or enemy id
+  ownerId: number;
   weapon: WeaponId | 'enemy';
   piercing: boolean;
-  hitIds: number[]; // enemies already hit by this piercing shot (cleared on pool reuse)
+  hitIds: number[];
   gravityScale: number;
   aoeRadius: number;
   lifeTicks: number;
@@ -119,12 +141,38 @@ export interface Pickup {
   pos: Vec;
   weapon: WeaponId;
   active: boolean;
-  paired: boolean; // co-op paired spawn
+  paired: boolean;
+}
+
+export interface PlatformMotion {
+  axis: 'x' | 'y';
+  range: number;
+  speed: number; // radians per second
+  originX: number;
+  originY: number;
+  dx: number; // last tick delta
+  dy: number;
 }
 
 export interface Platform {
   rect: Aabb;
   oneWay: boolean;
+  motion?: PlatformMotion;
+  crumble?: {
+    state: 'solid' | 'shaking' | 'gone';
+    ticksLeft: number;
+  };
+}
+
+export interface Hazard {
+  id: number;
+  kind: 'laser_grid';
+  rect: Aabb;
+  periodTicks: number;
+  activeTicks: number;
+  phaseOffset: number;
+  active: boolean;
+  telegraphing: boolean;
 }
 
 export interface CameraState { x: number; y: number; w: number; h: number }
@@ -137,11 +185,12 @@ export interface WorldState {
   playerCount: PlayerCount;
   players: PlayerState[];
   enemies: EnemyState[];
-  projectiles: Projectile[]; // pre-allocated pool
+  projectiles: Projectile[];
   pickups: Pickup[];
   platforms: Platform[];
+  hazards: Hazard[];
   camera: CameraState;
-  events: SimEvent[]; // per-tick queue, drained by render/audio each frame
+  events: SimEvent[];
   rngState: number;
   score: number;
   checkpointX: number;
@@ -156,7 +205,6 @@ export interface WorldState {
 }
 
 export function hurtboxSize(loco: LocomotionState['kind']): { w: number; h: number } {
-  // Forgiving core hurtbox (spec): 12x22 standing, 14x14 jumping/crouching.
   if (loco === 'jump' || loco === 'crouch') return { w: 14, h: 14 };
   return { w: 12, h: 22 };
 }

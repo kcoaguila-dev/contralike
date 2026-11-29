@@ -1,6 +1,7 @@
 // Complete 6-stage handcrafted arcade campaign.
-// Each stage follows the 4-beat arcade rhythm (intro -> multi-tier -> miniboss -> boss)
-// with a distinct biome color palette and weather signature (solving Iron Meat's sameness).
+// Each stage has a distinct biome palette, weather, bespoke boss AI, and
+// stage-specific mechanics (moving freight lifts, crumbling bridges, laser grids,
+// shield troopers, jetpack drones, and flamethrowers).
 import {
   GROUND_Y,
   STAGE1_CHECKPOINTS,
@@ -11,7 +12,7 @@ import {
   type EnemySpawn,
   type PickupSpawn,
 } from './stage1';
-import type { Platform } from '../sim/types';
+import type { Aabb, Platform } from '../sim/types';
 
 export type WeatherKind = 'rain' | 'sparks' | 'snow' | 'ash';
 
@@ -27,6 +28,14 @@ export interface StageTheme {
   readonly weatherColor: number;
 }
 
+export interface HazardSpawn {
+  readonly kind: 'laser_grid';
+  readonly rect: Aabb;
+  readonly periodTicks: number;
+  readonly activeTicks: number;
+  readonly phaseOffset: number;
+}
+
 export interface StageDef {
   readonly id: number;
   readonly name: string;
@@ -37,6 +46,7 @@ export interface StageDef {
   readonly groundY: number;
   readonly bossHpBonus: number;
   readonly platforms: readonly Platform[];
+  readonly hazards?: readonly HazardSpawn[];
   readonly enemies: readonly EnemySpawn[];
   readonly pickups: readonly PickupSpawn[];
   readonly checkpoints: readonly number[];
@@ -44,12 +54,13 @@ export interface StageDef {
 }
 
 const G = GROUND_Y;
+const CRUMBLE = { state: 'solid' as const, ticksLeft: 0 };
 
 export const STAGES: readonly StageDef[] = [
   {
     id: 1,
     name: 'CRIMSON DOCKYARD',
-    subtitle: 'Rain-slicked harbor gantry — clear the Guardian, then drop the Leviathan.',
+    subtitle: 'Rain-slicked harbor gantry — Claw Slam & Sweeping Beam Leviathan.',
     minibossName: 'HARBOUR GUARDIAN',
     bossName: 'DOCKYARD LEVIATHAN',
     length: STAGE1_LENGTH,
@@ -69,7 +80,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 2,
     name: 'ORBITAL FREIGHTLINE',
-    subtitle: 'High-speed armored mag-train cars under heavy turret crossfire.',
+    subtitle: 'Moving freight cars, jetpack drones, and the charging Rail Dreadnought.',
     minibossName: 'CARGO SENTINEL',
     bossName: 'RAIL DREADNOUGHT',
     length: 4400,
@@ -77,28 +88,27 @@ export const STAGES: readonly StageDef[] = [
     bossHpBonus: 30,
     platforms: [
       { rect: { x: -100, y: G, w: 4600, h: 80 }, oneWay: false },
-      { rect: { x: 640, y: 396, w: 280, h: 14 }, oneWay: true },
-      { rect: { x: 1040, y: 318, w: 260, h: 14 }, oneWay: true },
-      { rect: { x: 1420, y: 396, w: 300, h: 14 }, oneWay: true },
-      { rect: { x: 1840, y: 304, w: 240, h: 14 }, oneWay: true },
+      { rect: { x: 680, y: 396, w: 220, h: 14 }, oneWay: true, motion: { axis: 'x', range: 70, speed: 1.5, originX: 680, originY: 396, dx: 0, dy: 0 } },
+      { rect: { x: 1080, y: 318, w: 240, h: 14 }, oneWay: true },
+      { rect: { x: 1460, y: 396, w: 220, h: 14 }, oneWay: true, motion: { axis: 'x', range: 85, speed: 1.8, originX: 1460, originY: 396, dx: 0, dy: 0 } },
+      { rect: { x: 1860, y: 304, w: 240, h: 14 }, oneWay: true },
       { rect: { x: 2220, y: 386, w: 260, h: 14 }, oneWay: true },
       { rect: { x: 3340, y: 384, w: 240, h: 14 }, oneWay: true },
       { rect: { x: 3760, y: 312, w: 220, h: 14 }, oneWay: true },
-      { rect: { x: 900, y: 432, w: 48, h: 48 }, oneWay: false },
+      { rect: { x: 940, y: 432, w: 48, h: 48 }, oneWay: false },
       { rect: { x: 2050, y: 432, w: 48, h: 48 }, oneWay: false },
     ],
     enemies: [
       { kind: 'runner', x: 560, y: G - 36 },
-      { kind: 'turret', x: 760, y: 396 - 30 },
-      { kind: 'rifleman', x: 980, y: G - 44 },
-      { kind: 'sniper', x: 1180, y: 318 - 44 },
-      { kind: 'runner', x: 1360, y: G - 36 },
-      { kind: 'turret', x: 1580, y: 396 - 30 },
-      { kind: 'sniper', x: 1940, y: 304 - 44 },
+      { kind: 'shield_trooper', x: 820, y: G - 46 },
+      { kind: 'jetpack_drone', x: 1180, y: 210 },
+      { kind: 'turret', x: 1140, y: 318 - 30 },
+      { kind: 'shield_trooper', x: 1580, y: G - 46 },
+      { kind: 'jetpack_drone', x: 1920, y: 200 },
+      { kind: 'sniper', x: 1960, y: 304 - 44 },
       { kind: 'rifleman', x: 2140, y: G - 44 },
-      { kind: 'runner', x: 2300, y: G - 36 },
       { kind: 'miniboss', x: 2740, y: G - 84 },
-      { kind: 'turret', x: 3020, y: G - 30 },
+      { kind: 'jetpack_drone', x: 3040, y: 230 },
       { kind: 'boss', x: 3920, y: G - 110 },
     ],
     pickups: [
@@ -118,7 +128,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 3,
     name: 'SUB-ZERO RELAY',
-    subtitle: 'High-altitude frozen comms array — watch the sniper sightlines.',
+    subtitle: 'Crumbling ice bridges, aerial drones, and the swooping Cryo Valkyrie.',
     minibossName: 'FROST AEGIS',
     bossName: 'CRYO VALKYRIE',
     length: 4500,
@@ -126,10 +136,10 @@ export const STAGES: readonly StageDef[] = [
     bossHpBonus: 55,
     platforms: [
       { rect: { x: -100, y: G, w: 4700, h: 80 }, oneWay: false },
-      { rect: { x: 700, y: 390, w: 220, h: 14 }, oneWay: true },
-      { rect: { x: 1020, y: 300, w: 220, h: 14 }, oneWay: true },
+      { rect: { x: 700, y: 390, w: 200, h: 14 }, oneWay: true, crumble: { ...CRUMBLE } },
+      { rect: { x: 1020, y: 300, w: 200, h: 14 }, oneWay: true, crumble: { ...CRUMBLE } },
       { rect: { x: 1360, y: 228, w: 220, h: 14 }, oneWay: true },
-      { rect: { x: 1700, y: 310, w: 240, h: 14 }, oneWay: true },
+      { rect: { x: 1700, y: 310, w: 220, h: 14 }, oneWay: true, crumble: { ...CRUMBLE } },
       { rect: { x: 2040, y: 392, w: 240, h: 14 }, oneWay: true },
       { rect: { x: 3440, y: 378, w: 200, h: 14 }, oneWay: true },
       { rect: { x: 3780, y: 300, w: 200, h: 14 }, oneWay: true },
@@ -139,14 +149,14 @@ export const STAGES: readonly StageDef[] = [
     enemies: [
       { kind: 'rifleman', x: 640, y: G - 44 },
       { kind: 'sniper', x: 820, y: 390 - 44 },
-      { kind: 'runner', x: 1000, y: G - 36 },
+      { kind: 'jetpack_drone', x: 1100, y: 190 },
       { kind: 'sniper', x: 1480, y: 228 - 44 },
-      { kind: 'turret', x: 1800, y: 310 - 30 },
-      { kind: 'runner', x: 1920, y: G - 36 },
+      { kind: 'shield_trooper', x: 1760, y: G - 46 },
+      { kind: 'jetpack_drone', x: 1920, y: 210 },
       { kind: 'rifleman', x: 2140, y: 392 - 44 },
       { kind: 'sniper', x: 2240, y: G - 44 },
       { kind: 'miniboss', x: 2800, y: G - 84 },
-      { kind: 'sniper', x: 3120, y: G - 44 },
+      { kind: 'jetpack_drone', x: 3140, y: 210 },
       { kind: 'boss', x: 4020, y: G - 110 },
     ],
     pickups: [
@@ -166,7 +176,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 4,
     name: 'SLAG FOUNDRY',
-    subtitle: 'Molten smelting bay — armored turrets guard every upper catwalk.',
+    subtitle: 'Vertical smelter lifts, flamethrower squads, and the Forge Colossus.',
     minibossName: 'CRUCIBLE MECH',
     bossName: 'FORGE COLOSSUS',
     length: 4600,
@@ -174,29 +184,27 @@ export const STAGES: readonly StageDef[] = [
     bossHpBonus: 80,
     platforms: [
       { rect: { x: -100, y: G, w: 4800, h: 80 }, oneWay: false },
-      { rect: { x: 660, y: 396, w: 260, h: 14 }, oneWay: true },
+      { rect: { x: 680, y: 360, w: 180, h: 14 }, oneWay: true, motion: { axis: 'y', range: 58, speed: 1.7, originX: 680, originY: 360, dx: 0, dy: 0 } },
       { rect: { x: 1020, y: 312, w: 260, h: 14 }, oneWay: true },
-      { rect: { x: 1400, y: 396, w: 260, h: 14 }, oneWay: true },
+      { rect: { x: 1440, y: 360, w: 180, h: 14 }, oneWay: true, motion: { axis: 'y', range: 64, speed: 1.9, originX: 1440, originY: 360, dx: 0, dy: 0 } },
       { rect: { x: 1780, y: 312, w: 260, h: 14 }, oneWay: true },
       { rect: { x: 2180, y: 396, w: 240, h: 14 }, oneWay: true },
       { rect: { x: 3500, y: 382, w: 240, h: 14 }, oneWay: true },
       { rect: { x: 3900, y: 382, w: 220, h: 14 }, oneWay: true },
-      { rect: { x: 840, y: 432, w: 48, h: 48 }, oneWay: false },
-      { rect: { x: 1620, y: 432, w: 48, h: 48 }, oneWay: false },
+      { rect: { x: 880, y: 432, w: 48, h: 48 }, oneWay: false },
+      { rect: { x: 1680, y: 432, w: 48, h: 48 }, oneWay: false },
       { rect: { x: 3680, y: 432, w: 48, h: 48 }, oneWay: false },
     ],
     enemies: [
-      { kind: 'turret', x: 780, y: 396 - 30 },
-      { kind: 'runner', x: 960, y: G - 36 },
+      { kind: 'flamethrower', x: 820, y: G - 46 },
       { kind: 'turret', x: 1140, y: 312 - 30 },
-      { kind: 'rifleman', x: 1320, y: G - 44 },
-      { kind: 'runner', x: 1520, y: G - 36 },
+      { kind: 'shield_trooper', x: 1320, y: G - 46 },
+      { kind: 'flamethrower', x: 1620, y: G - 46 },
       { kind: 'turret', x: 1900, y: 312 - 30 },
       { kind: 'sniper', x: 2280, y: 396 - 44 },
-      { kind: 'rifleman', x: 2420, y: G - 44 },
+      { kind: 'flamethrower', x: 2420, y: G - 46 },
       { kind: 'miniboss', x: 2880, y: G - 84 },
-      { kind: 'turret', x: 3180, y: G - 30 },
-      { kind: 'runner', x: 3280, y: G - 36 },
+      { kind: 'flamethrower', x: 3220, y: G - 46 },
       { kind: 'boss', x: 4100, y: G - 110 },
     ],
     pickups: [
@@ -216,7 +224,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 5,
     name: 'NEON SPIRE ASCENT',
-    subtitle: 'Syndicate skybridges — high-elevation snipers and rapid runner waves.',
+    subtitle: 'Timed laser grids, shield units, and the blinking Archon Warden.',
     minibossName: 'SPIRE ENFORCER',
     bossName: 'ARCHON WARDEN',
     length: 4700,
@@ -225,28 +233,31 @@ export const STAGES: readonly StageDef[] = [
     platforms: [
       { rect: { x: -100, y: G, w: 4900, h: 80 }, oneWay: false },
       { rect: { x: 620, y: 390, w: 220, h: 14 }, oneWay: true },
-      { rect: { x: 940, y: 304, w: 220, h: 14 }, oneWay: true },
+      { rect: { x: 960, y: 340, w: 180, h: 14 }, oneWay: true, motion: { axis: 'y', range: 52, speed: 2.0, originX: 960, originY: 340, dx: 0, dy: 0 } },
       { rect: { x: 1280, y: 230, w: 240, h: 14 }, oneWay: true },
-      { rect: { x: 1640, y: 304, w: 240, h: 14 }, oneWay: true },
+      { rect: { x: 1640, y: 304, w: 240, h: 14 }, oneWay: true, crumble: { ...CRUMBLE } },
       { rect: { x: 2020, y: 390, w: 260, h: 14 }, oneWay: true },
       { rect: { x: 3540, y: 380, w: 220, h: 14 }, oneWay: true },
       { rect: { x: 3900, y: 300, w: 220, h: 14 }, oneWay: true },
-      { rect: { x: 1120, y: 432, w: 48, h: 48 }, oneWay: false },
+      { rect: { x: 1140, y: 432, w: 48, h: 48 }, oneWay: false },
       { rect: { x: 2360, y: 432, w: 48, h: 48 }, oneWay: false },
     ],
+    hazards: [
+      { kind: 'laser_grid', rect: { x: 880, y: 340, w: 12, h: 140 }, periodTicks: 150, activeTicks: 60, phaseOffset: 0 },
+      { kind: 'laser_grid', rect: { x: 1940, y: 340, w: 12, h: 140 }, periodTicks: 150, activeTicks: 60, phaseOffset: 75 },
+      { kind: 'laser_grid', rect: { x: 3200, y: 340, w: 12, h: 140 }, periodTicks: 140, activeTicks: 55, phaseOffset: 30 },
+    ],
     enemies: [
-      { kind: 'runner', x: 560, y: G - 36 },
+      { kind: 'shield_trooper', x: 640, y: G - 46 },
       { kind: 'sniper', x: 740, y: 390 - 44 },
-      { kind: 'rifleman', x: 1040, y: 304 - 44 },
+      { kind: 'jetpack_drone', x: 1120, y: 195 },
       { kind: 'sniper', x: 1420, y: 230 - 44 },
-      { kind: 'runner', x: 1580, y: G - 36 },
-      { kind: 'turret', x: 1760, y: 304 - 30 },
-      { kind: 'runner', x: 1940, y: G - 36 },
+      { kind: 'flamethrower', x: 1640, y: G - 46 },
+      { kind: 'jetpack_drone', x: 1920, y: 210 },
       { kind: 'sniper', x: 2180, y: 390 - 44 },
-      { kind: 'rifleman', x: 2320, y: G - 44 },
+      { kind: 'shield_trooper', x: 2320, y: G - 46 },
       { kind: 'miniboss', x: 2940, y: G - 84 },
-      { kind: 'sniper', x: 3260, y: G - 44 },
-      { kind: 'runner', x: 3340, y: G - 36 },
+      { kind: 'sniper', x: 3320, y: G - 44 },
       { kind: 'boss', x: 4200, y: G - 110 },
     ],
     pickups: [
@@ -266,7 +277,7 @@ export const STAGES: readonly StageDef[] = [
   {
     id: 6,
     name: 'AEGIS CORE',
-    subtitle: 'Final fortress gauntlet — break through the Citadel defenses.',
+    subtitle: 'Final gauntlet: every hazard and enemy type before Omega Citadel.',
     minibossName: 'AEGIS VANGUARD',
     bossName: 'OMEGA CITADEL',
     length: 4900,
@@ -274,10 +285,10 @@ export const STAGES: readonly StageDef[] = [
     bossHpBonus: 140,
     platforms: [
       { rect: { x: -100, y: G, w: 5100, h: 80 }, oneWay: false },
-      { rect: { x: 640, y: 392, w: 240, h: 14 }, oneWay: true },
-      { rect: { x: 980, y: 304, w: 240, h: 14 }, oneWay: true },
-      { rect: { x: 1340, y: 392, w: 260, h: 14 }, oneWay: true },
-      { rect: { x: 1700, y: 304, w: 260, h: 14 }, oneWay: true },
+      { rect: { x: 640, y: 392, w: 220, h: 14 }, oneWay: true, crumble: { ...CRUMBLE } },
+      { rect: { x: 1000, y: 340, w: 180, h: 14 }, oneWay: true, motion: { axis: 'y', range: 56, speed: 2.0, originX: 1000, originY: 340, dx: 0, dy: 0 } },
+      { rect: { x: 1340, y: 392, w: 220, h: 14 }, oneWay: true, motion: { axis: 'x', range: 70, speed: 1.8, originX: 1340, originY: 392, dx: 0, dy: 0 } },
+      { rect: { x: 1700, y: 304, w: 240, h: 14 }, oneWay: true, crumble: { ...CRUMBLE } },
       { rect: { x: 2080, y: 232, w: 220, h: 14 }, oneWay: true },
       { rect: { x: 2420, y: 392, w: 240, h: 14 }, oneWay: true },
       { rect: { x: 3720, y: 380, w: 220, h: 14 }, oneWay: true },
@@ -286,24 +297,27 @@ export const STAGES: readonly StageDef[] = [
       { rect: { x: 1920, y: 432, w: 48, h: 48 }, oneWay: false },
       { rect: { x: 3920, y: 432, w: 48, h: 48 }, oneWay: false },
     ],
+    hazards: [
+      { kind: 'laser_grid', rect: { x: 1240, y: 340, w: 12, h: 140 }, periodTicks: 140, activeTicks: 55, phaseOffset: 0 },
+      { kind: 'laser_grid', rect: { x: 2340, y: 340, w: 12, h: 140 }, periodTicks: 140, activeTicks: 55, phaseOffset: 70 },
+    ],
     enemies: [
-      { kind: 'runner', x: 560, y: G - 36 },
-      { kind: 'turret', x: 760, y: 392 - 30 },
-      { kind: 'sniper', x: 1100, y: 304 - 44 },
-      { kind: 'rifleman', x: 1460, y: 392 - 44 },
-      { kind: 'runner', x: 1620, y: G - 36 },
+      { kind: 'shield_trooper', x: 600, y: G - 46 },
+      { kind: 'jetpack_drone', x: 820, y: 200 },
+      { kind: 'sniper', x: 1120, y: G - 44 },
+      { kind: 'flamethrower', x: 1480, y: G - 46 },
       { kind: 'turret', x: 1840, y: 304 - 30 },
       { kind: 'sniper', x: 2180, y: 232 - 44 },
-      { kind: 'rifleman', x: 2520, y: 392 - 44 },
-      { kind: 'runner', x: 2640, y: G - 36 },
+      { kind: 'shield_trooper', x: 2520, y: G - 46 },
+      { kind: 'jetpack_drone', x: 2620, y: 195 },
       { kind: 'miniboss', x: 3080, y: G - 84 },
-      { kind: 'turret', x: 3400, y: G - 30 },
-      { kind: 'sniper', x: 3540, y: G - 44 },
+      { kind: 'flamethrower', x: 3420, y: G - 46 },
+      { kind: 'sniper', x: 3560, y: G - 44 },
       { kind: 'boss', x: 4380, y: G - 110 },
     ],
     pickups: [
       { weapon: 'spread', x: 480, y: G - 26, paired: true },
-      { weapon: 'laser', x: 1060, y: 304 - 26, paired: true },
+      { weapon: 'laser', x: 1060, y: 280 - 26, paired: true },
       { weapon: 'arc', x: 2140, y: 232 - 26, paired: true },
       { weapon: 'spread', x: 3780, y: 380 - 26, paired: true },
     ],

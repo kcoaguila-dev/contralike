@@ -1,10 +1,9 @@
-// Enemy simulation. The cardinal invariant: an enemy may not fire until its
-// AABB has been inside the camera viewport for at least 300 ms (spec).
+// Enemy simulation: 7 regular enemy archetypes + miniboss + 6 bespoke stage bosses.
+// Cardinal invariant: no enemy fires until its AABB has been inside the camera viewport for >= 300 ms.
 import { TUNING } from '../data/tuning';
 import { msToTicks } from './constants';
-import { bossPhaseForHp, bossVolleyCount, bossVolleyTicks, isBossKind } from './boss';
+import { bossPhaseForHp, bossVolleyCount, bossVolleyTicks, isBossKind, stepStageBoss } from './boss';
 import { spawnProjectile } from './projectiles';
-import { nextRandom } from './rng';
 import type { EnemyState, PlayerState, WorldState } from './types';
 
 export const FIRE_GATE_TICKS = msToTicks(TUNING.enemyFireGateMs); // 18
@@ -24,6 +23,9 @@ export function createEnemy(
     rifleman: { w: 30, h: 44, hp: 3, armored: false },
     turret: { w: 34, h: 30, hp: 5, armored: true },
     sniper: { w: 30, h: 44, hp: 3, armored: false },
+    shield_trooper: { w: 36, h: 46, hp: 5, armored: true },
+    jetpack_drone: { w: 38, h: 32, hp: 3, armored: false },
+    flamethrower: { w: 38, h: 46, hp: 6, armored: true },
     miniboss: { w: 76, h: 84, hp: Math.round((TUNING.minibossHp + Math.round(bossHpBonus * 0.35)) * (playerCount >= 3 ? 1.3 : 1)), armored: true },
     boss: { w: 110, h: 110, hp: Math.round((TUNING.bossHp1P + bossHpBonus) * bossScale), armored: true },
   };
@@ -32,7 +34,8 @@ export function createEnemy(
     id, kind, pos: { x, y }, prevPos: { x, y }, vel: { x: 0, y: 0 },
     w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, alive: true, facing: -1,
     fireCooldownTicks: 30 + id * 7, visibleTicks: 0, telegraphTicks: 0,
-    phase: 1, phaseTicks: 0, spawnX: x, armored: d.armored,
+    phase: 1, phaseTicks: 0, attackKind: 'idle', attackTicks: 0, attackCycle: 0,
+    spawnX: x, spawnY: y, armored: d.armored,
   };
 }
 
@@ -71,14 +74,12 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
   if (e.fireCooldownTicks > 0) e.fireCooldownTicks--;
   e.phaseTicks++;
 
-  // 300 ms visibility gate — tracked before ANY firing decision.
   if (inViewport(world, e)) e.visibleTicks++; else e.visibleTicks = 0;
   const mayFire = e.visibleTicks >= FIRE_GATE_TICKS;
 
   const target = nearestPlayer(world, e);
-  if (target) e.facing = target.pos.x < e.pos.x ? -1 : 1;
+  if (target && e.attackKind !== 'rail_charge') e.facing = target.pos.x < e.pos.x ? -1 : 1;
 
-  // Boss/miniboss phase transitions (exactly-once event via phase compare).
   if (isBossKind(e.kind)) {
     const ph = bossPhaseForHp(e);
     if (ph !== e.phase) {
@@ -118,32 +119,86 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
       }
       break;
     }
-    case 'miniboss':
-    case 'boss': {
-      const anchor = e.spawnX;
-      e.pos.x = anchor + Math.sin(world.tick / 55 + e.id) * (e.kind === 'boss' ? 46 : 26);
+    case 'shield_trooper': {
+      // Advances slowly behind its front energy shield; fires disciplined 2-round bursts.
+      const dist = Math.abs(target.pos.x - e.pos.x);
+      if (dist > 120 && dist < 420) e.pos.x += e.facing * 0.75;
       if (mayFire && e.fireCooldownTicks <= 0) {
-        const count = bossVolleyCount(e);
-        fireAt(world, e, target, e.phase === 3 ? 360 : 315, count, e.kind === 'boss' ? 0.14 : 0.1);
-        e.fireCooldownTicks = bossVolleyTicks(e);
-        if (e.kind === 'boss' && e.phase >= 2 && nextRandom(world) < 0.3) {
-          const r = createEnemy(900 + world.tick, 'runner', e.pos.x - 140, 444, world.playerCount);
-          world.enemies.push(r);
-        }
+        fireAt(world, e, target, 300, 2, 0.08);
+        e.fireCooldownTicks = 105;
       }
+      break;
+    }
+    case 'jetpack_drone': {
+      // Weaves in the air and drops gravity-arc plasma bombs.
+      e.pos.x = e.spawnX + Math.sin(world.tick / 38 + e.id) * 68;
+      e.pos.y = e.spawnY + Math.cos(world.tick / 26 + e.id) * 26;
+      if (mayFire && e.fireCooldownTicks <= 0) {
+        spawnProjectile(world.projectiles, {
+          x: e.pos.x + e.w / 2, y: e.pos.y + e.h,
+          vx: e.facing * 120, vy: -80,
+          damage: 1, fromPlayer: false, ownerId: e.id, weapon: 'enemy',
+          gravityScale: 0.45, lifeTicks: 220,
+        });
+        e.fireCooldownTicks = 95;
+      }
+      break;
+    }
+    case 'flamethrower': {
+      // Mid-range cone of 3 short-lived fiery embers that punish camping.
+      const dist = Math.abs(target.pos.x - e.pos.x);
+      if (mayFire && e.fireCooldownTicks <= 0 && dist < 340) {
+        for (let i = -1; i <= 1; i++) {
+          const ang = (e.facing < 0 ? Math.PI : 0) + i * 0.14;
+          spawnProjectile(world.projectiles, {
+            x: e.pos.x + e.w / 2 + e.facing * 16, y: e.pos.y + 22,
+            vx: Math.cos(ang) * 240, vy: Math.sin(ang) * 240,
+            damage: 1, fromPlayer: false, ownerId: e.id, weapon: 'enemy', lifeTicks: 52,
+          });
+        }
+        e.fireCooldownTicks = 55;
+      }
+      break;
+    }
+    case 'miniboss': {
+      e.pos.x = e.spawnX + Math.sin(world.tick / 55 + e.id) * 26;
+      if (mayFire && e.fireCooldownTicks <= 0) {
+        fireAt(world, e, target, 315, bossVolleyCount(e), 0.1);
+        e.fireCooldownTicks = bossVolleyTicks(e);
+      }
+      break;
+    }
+    case 'boss': {
+      stepStageBoss(world, e, target, mayFire, (rx) => {
+        world.enemies.push(createEnemy(900 + world.tick, 'runner', rx, 444, world.playerCount));
+      });
       break;
     }
   }
 }
 
-export function damageEnemy(world: WorldState, e: EnemyState, damage: number, piercingWeapon: boolean): void {
+export function damageEnemy(
+  world: WorldState,
+  e: EnemyState,
+  damage: number,
+  piercingWeapon: boolean,
+  hitFromX?: number,
+): void {
   if (!e.alive) return;
+  // Shield Trooper blocks frontal non-piercing projectiles (forcing Laser, Arc AoE, or flanking).
+  if (e.kind === 'shield_trooper' && !piercingWeapon && hitFromX !== undefined) {
+    const hitInFront = (e.facing < 0 && hitFromX < e.pos.x + e.w / 2) || (e.facing > 0 && hitFromX > e.pos.x + e.w / 2);
+    if (hitInFront) {
+      world.events.push({ type: 'HIT_CONFIRMED', enemyId: e.id, x: e.pos.x + e.w / 2, y: e.pos.y + e.h / 2, damage: 0, killed: false });
+      return;
+    }
+  }
   const dealt = e.armored && !piercingWeapon ? Math.max(1, damage - 1) : damage;
   e.hp -= dealt;
   world.events.push({ type: 'HIT_CONFIRMED', enemyId: e.id, x: e.pos.x + e.w / 2, y: e.pos.y + e.h / 2, damage: dealt, killed: e.hp <= 0 });
   if (e.hp <= 0) {
     e.alive = false;
-    world.score += e.kind === 'boss' ? 5000 : e.kind === 'miniboss' ? 1500 : 100;
+    world.score += e.kind === 'boss' ? 5000 : e.kind === 'miniboss' ? 1500 : 150;
     world.events.push({ type: 'ENEMY_DOWN', enemyId: e.id, kind: e.kind, x: e.pos.x, y: e.pos.y });
     if (e.kind === 'boss') { world.bossDefeated = true; world.stageComplete = true; world.events.push({ type: 'STAGE_COMPLETE' }); }
   }
