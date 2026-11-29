@@ -13,7 +13,7 @@ describe('Renderer turn-feel state (60 Hz fixed step)', () => {
 
   it('produces 3-tick squash, bounded back-lean, and 5 skid dust puffs on a running turn', () => {
     const fx: PlayerRenderFx = { prevFacing: 1, flipStartTick: -99, dist: 100, lastX: 200, lean: 0.05 };
-    const dust = stepPlayerTurnFx(fx, 50, 198, -1, -2.7, 'run', false);
+    const dust = stepPlayerTurnFx(fx, 50, 198, -1, -265, 'run', false); // velX is px/sec (TUNING.moveSpeed)
     expect(dust).toHaveLength(5);
     for (const d of dust) expect(d.vx).toBeGreaterThan(0);
     expect(fx.flipStartTick).toBe(50);
@@ -22,6 +22,14 @@ describe('Renderer turn-feel state (60 Hz fixed step)', () => {
     expect(turnSquash(2)).toEqual({ x: 1.04, y: 0.98 });
     expect(turnSquash(3)).toEqual({ x: 1, y: 1 });
     expect(turnSquash(-10)).toEqual({ x: 1, y: 1 });
-    expect(Math.abs(fx.lean)).toBeLessThan(0.2);
+    expect(Math.abs(fx.lean)).toBeLessThanOrEqual(0.15);
+  });
+
+  it('lean stays bounded at run (265 px/s) and dash (640 px/s) speeds', () => {
+    for (const v of [265, -265, 640, -640]) {
+      const fx: PlayerRenderFx = { prevFacing: 1, flipStartTick: -99, dist: 0, lastX: 0, lean: 0 };
+      for (let t = 0; t < 60; t++) stepPlayerTurnFx(fx, t, fx.lastX + v / 60, v > 0 ? 1 : -1, v, 'run', false);
+      expect(Math.abs(fx.lean)).toBeLessThanOrEqual(0.15);
+    }
   });
 });

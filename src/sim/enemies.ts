@@ -179,7 +179,7 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
   switch (e.kind) {
     case 'runner': {
       const dir = Math.sign(target.pos.x - e.pos.x) || -1;
-      if (Math.abs(target.pos.x - e.pos.x) > 26) e.pos.x += dir * 2.1;
+      if (Math.abs(target.pos.x - e.pos.x) > 6) e.pos.x += dir * 2.1;
       break;
     }
     case 'rifleman': {

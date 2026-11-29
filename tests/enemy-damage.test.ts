@@ -50,3 +50,35 @@ describe('enemy damage paths', () => {
     expect(totalHits).toBeGreaterThan(0);
   });
 });
+
+describe('stationary player vs approaching runner (plan WP0 regression)', () => {
+  it('a runner approaching from the RIGHT reaches contact range and hurts a still player', () => {
+    const w = createWorld({ stageId: 1, playerCount: 1, mode: 'standard' });
+    w.graceTicks = 0;
+    const runner = w.enemies.find((e) => e.kind === 'runner');
+    expect(runner).toBeTruthy();
+    w.enemies = w.enemies.filter((e) => e === runner); // isolate: no stray turret fire
+    const p = w.players[0]!;
+    p.pos.x = runner!.pos.x - 220; p.pos.y = runner!.pos.y + runner!.h - p.spriteH;
+    p.invulnTicks = 0;
+    w.camera.x = Math.max(0, p.pos.x - 100);
+    const hp0 = p.hp;
+    for (let i = 0; i < 600 && p.hp === hp0; i++) step(w, [NEUTRAL_INPUT]);
+    expect(p.hp).toBeLessThan(hp0);
+  });
+
+  it('a runner approaching from the LEFT reaches contact range and hurts a still player', () => {
+    const w = createWorld({ stageId: 1, playerCount: 1, mode: 'standard' });
+    w.graceTicks = 0;
+    const runner = w.enemies.find((e) => e.kind === 'runner');
+    expect(runner).toBeTruthy();
+    w.enemies = w.enemies.filter((e) => e === runner); // isolate: no stray turret fire
+    const p = w.players[0]!;
+    p.pos.x = runner!.pos.x + 220; p.pos.y = runner!.pos.y + runner!.h - p.spriteH;
+    p.invulnTicks = 0;
+    w.camera.x = Math.max(0, runner!.pos.x - 100);
+    const hp0 = p.hp;
+    for (let i = 0; i < 600 && p.hp === hp0; i++) step(w, [NEUTRAL_INPUT]);
+    expect(p.hp).toBeLessThan(hp0);
+  });
+});

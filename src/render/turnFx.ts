@@ -1,6 +1,8 @@
 // Pure fixed-60Hz turn-feel FX state (distance-driven run phase, 3-tick flip squash,
 // smoothed lean, and skid dust). Zero PixiJS/DOM imports so it is directly testable.
 
+import { TUNING } from '../data/tuning';
+
 export interface DustPuff {
   x: number;
   y: number;
@@ -69,7 +71,11 @@ export function stepPlayerTurnFx(
   }
   const flipAge = stateTick - fx.flipStartTick;
   const backLean = flipAge >= 0 && flipAge < 4 ? -facing * 0.075 * (1 - flipAge / 4) : 0;
-  const leanTarget = downed ? 0 : (velX / 2.7) * 0.055 + backLean;
+  // velX arrives in px/second (TUNING.moveSpeed = 265, dash = 640) — it
+  // must be normalized before scaling, or a normal run leans ~5.4 rad.
+  const speedNorm = Math.max(-1, Math.min(1, velX / TUNING.moveSpeed));
+  let leanTarget = downed ? 0 : speedNorm * 0.055 + backLean;
+  leanTarget = Math.max(-0.14, Math.min(0.14, leanTarget));
   fx.lean += (leanTarget - fx.lean) * 0.4;
   return spawned;
 }

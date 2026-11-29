@@ -173,7 +173,11 @@ function stepProjectiles(world: WorldState): void {
       if (hitWall) { pr.active = false; continue; }
       for (const p of world.players) {
         if (!p.alive || p.locomotion.kind === 'downed') continue;
-        if (pointInAabb(pr.pos.x, pr.pos.y, playerHurtbox(p))) {
+        const hb = playerHurtbox(p);
+        const hbPad = { x: hb.x - 3, y: hb.y - 3, w: hb.w + 6, h: hb.h + 6 };
+        const midX = (pr.prevPos.x + pr.pos.x) / 2;
+        const midY = (pr.prevPos.y + pr.pos.y) / 2;
+        if (pointInAabb(pr.pos.x, pr.pos.y, hbPad) || pointInAabb(midX, midY, hbPad)) {
           damagePlayer(world, p, pr.damage);
           pr.active = false;
           break;
