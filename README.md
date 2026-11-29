@@ -1,8 +1,10 @@
 # CONTRALIKE — Steel Run
 
+## ▶ Play it live: **https://kcoaguila-dev.github.io/contralike/**
+
 A 2D Contra-style run-and-gun in **TypeScript (strict) + Vite + PixiJS v8 + Vitest**, built from the rival teardown in `docs/rival-teardown-summary.md`: rivals lose players to friction — pixel-exact hurtboxes, stiff 1987 movement, off-screen cheap hits, melee locked behind gun cooldowns, and sub-hour campaigns — not to nostalgia.
 
-**Play:** `npm install && npm run dev` — P1: WASD + Space jump, J fire, K dash, L deflect, I aim-lock, U swap. P2: press **Enter** to join (Arrows + Numpad). Or use the title-screen buttons: Standard (3 HP), Classic Arcade (1-hit), Boss Rush.
+**Play locally:** `npm install && npm run dev` — P1: WASD + Space jump, J fire, K dash, L deflect, I aim-lock, U swap. P2: press **Enter** to join (Arrows + Numpad). Or use the title-screen buttons: Standard (3 HP), Classic Arcade (1-hit), Boss Rush.
 
 ## What's in Phase 1 (this push)
 
