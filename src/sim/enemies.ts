@@ -9,14 +9,23 @@ import type { EnemyState, PlayerState, WorldState } from './types';
 
 export const FIRE_GATE_TICKS = msToTicks(TUNING.enemyFireGateMs); // 18
 
-export function createEnemy(id: number, kind: EnemyState['kind'], x: number, y: number, playerCount: number): EnemyState {
+export function createEnemy(
+  id: number,
+  kind: EnemyState['kind'],
+  x: number,
+  y: number,
+  playerCount: number,
+  bossHpBonus = 0,
+): EnemyState {
+  const scaleIdx = Math.max(0, Math.min(3, playerCount - 1));
+  const bossScale = TUNING.bossHpScaleByPlayers[scaleIdx] ?? 1;
   const base: Record<EnemyState['kind'], { w: number; h: number; hp: number; armored: boolean }> = {
     runner: { w: 30, h: 36, hp: 2, armored: false },
     rifleman: { w: 30, h: 44, hp: 3, armored: false },
     turret: { w: 34, h: 30, hp: 5, armored: true },
     sniper: { w: 30, h: 44, hp: 3, armored: false },
-    miniboss: { w: 76, h: 84, hp: TUNING.minibossHp, armored: true },
-    boss: { w: 110, h: 110, hp: Math.round(TUNING.bossHp1P * (TUNING.bossHpScaleByPlayers[playerCount - 1] ?? 1)), armored: true },
+    miniboss: { w: 76, h: 84, hp: Math.round((TUNING.minibossHp + Math.round(bossHpBonus * 0.35)) * (playerCount >= 3 ? 1.3 : 1)), armored: true },
+    boss: { w: 110, h: 110, hp: Math.round((TUNING.bossHp1P + bossHpBonus) * bossScale), armored: true },
   };
   const d = base[kind];
   return {
@@ -82,7 +91,6 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
   switch (e.kind) {
     case 'runner': {
       const dir = Math.sign(target.pos.x - e.pos.x) || -1;
-      // Runners charge on the ground plane toward the player.
       if (Math.abs(target.pos.x - e.pos.x) > 26) e.pos.x += dir * 2.1;
       break;
     }
@@ -101,7 +109,6 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
       break;
     }
     case 'sniper': {
-      // 0.35 s laser telegraph before the shot — fair tells, never cheap hits.
       if (!mayFire) { e.telegraphTicks = 0; break; }
       e.telegraphTicks++;
       if (e.telegraphTicks >= msToTicks(TUNING.sniperTelegraphMs) && e.fireCooldownTicks <= 0) {
@@ -113,14 +120,12 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
     }
     case 'miniboss':
     case 'boss': {
-      // Slow hover drift toward mid-arena; volleys remix per phase.
       const anchor = e.spawnX;
       e.pos.x = anchor + Math.sin(world.tick / 55 + e.id) * (e.kind === 'boss' ? 46 : 26);
       if (mayFire && e.fireCooldownTicks <= 0) {
         const count = bossVolleyCount(e);
         fireAt(world, e, target, e.phase === 3 ? 360 : 315, count, e.kind === 'boss' ? 0.14 : 0.1);
         e.fireCooldownTicks = bossVolleyTicks(e);
-        // Phase 2+: boss also calls in a runner.
         if (e.kind === 'boss' && e.phase >= 2 && nextRandom(world) < 0.3) {
           const r = createEnemy(900 + world.tick, 'runner', e.pos.x - 140, 444, world.playerCount);
           world.enemies.push(r);
@@ -133,7 +138,6 @@ export function stepEnemy(world: WorldState, e: EnemyState): void {
 
 export function damageEnemy(world: WorldState, e: EnemyState, damage: number, piercingWeapon: boolean): void {
   if (!e.alive) return;
-  // Armored enemies take reduced damage from non-piercing, non-deflected hits.
   const dealt = e.armored && !piercingWeapon ? Math.max(1, damage - 1) : damage;
   e.hp -= dealt;
   world.events.push({ type: 'HIT_CONFIRMED', enemyId: e.id, x: e.pos.x + e.w / 2, y: e.pos.y + e.h / 2, damage: dealt, killed: e.hp <= 0 });

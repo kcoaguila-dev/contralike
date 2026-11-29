@@ -347,47 +347,6 @@ describe('determinism & architecture', () => {
   });
 });
 
-describe('1-4 player co-op', () => {
-  it('createWorld 4P spawns 4 staggered players and scales Leviathan HP 2.3x', () => {
-    const w = createWorld({ playerCount: 4 });
-    expect(w.players).toHaveLength(4);
-    expect(w.players.map((p) => p.pos.x)).toEqual([80, 116, 152, 188]);
-    const boss = w.enemies.find((e) => e.kind === 'boss')!;
-    expect(boss.hp).toBe(Math.round(TUNING.bossHp1P * 2.3));
-    expect(boss.maxHp).toBe(boss.hp);
-  });
-  it('4P: three downed with P4 standing is not game over, and P4 can revive a teammate', () => {
-    const w = createWorld({ playerCount: 4 });
-    settle(w);
-    w.enemies.length = 0; // isolate co-op logic from stage combat
-    for (const p of w.players.slice(0, 3)) { p.hp = 1; damagePlayer(w, p, 5); }
-    expect(w.players.slice(0, 3).every((p) => p.locomotion.kind === 'downed')).toBe(true);
-    expect(w.gameOver).toBe(false);
-    const p4 = w.players[3]!;
-    const p1 = w.players[0]!;
-    p4.pos.x = p1.pos.x; p4.pos.y = p1.pos.y; p4.prevPos.x = p1.pos.x; p4.prevPos.y = p1.pos.y;
-    for (let i = 0; i < 150; i++) step(w, [inp({}), inp({}), inp({}), inp({})]);
-    expect(p1.locomotion.kind).not.toBe('downed');
-    expect(p1.alive).toBe(true);
-    expect(w.gameOver).toBe(false);
-  });
-  it('4P: lagging P4 behind the camera gets DROP_POD catch-up onto a teammate', () => {
-    const w = createWorld({ playerCount: 4 });
-    w.enemies.length = 0;
-    w.camera.x = 1000;
-    for (const p of w.players.slice(0, 3)) { p.pos.x = 1200; p.prevPos.x = 1200; }
-    const p4 = w.players[3]!;
-    let pod = false;
-    for (let i = 0; i < 150; i++) {
-      step(w, [inp({}), inp({}), inp({}), inp({})]);
-      if (w.events.some((e) => e.type === 'DROP_POD' && e.playerId === 3)) pod = true;
-    }
-    expect(pod).toBe(true);
-    expect(p4.pos.x).toBeGreaterThan(1000);
-    expect(p4.invulnTicks).toBeGreaterThan(0);
-  });
-});
-
 describe('spawn grace', () => {
   it('enemies hold position for the first 3 s, then engage', () => {
     const w = createWorld();

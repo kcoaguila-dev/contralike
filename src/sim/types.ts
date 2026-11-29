@@ -8,6 +8,7 @@ export interface Vec { x: number; y: number }
 export interface Aabb { x: number; y: number; w: number; h: number } // x,y = top-left
 
 export type DifficultyMode = 'standard' | 'classic';
+export type PlayerCount = 1 | 2 | 3 | 4;
 
 // --- Concurrent player FSMs (rule 5: two discriminated unions, never n x m) ---
 export type LocomotionState =
@@ -106,12 +107,11 @@ export interface Projectile {
   ownerId: number; // player id or enemy id
   weapon: WeaponId | 'enemy';
   piercing: boolean;
+  hitIds: number[]; // enemies already hit by this piercing shot (cleared on pool reuse)
   gravityScale: number;
   aoeRadius: number;
   lifeTicks: number;
   deflected: boolean;
-  /** Enemy ids this projectile has already damaged (piercing shots hit each enemy at most once). Cleared on pool reuse. */
-  hitIds: number[];
 }
 
 export interface Pickup {
@@ -130,10 +130,11 @@ export interface Platform {
 export interface CameraState { x: number; y: number; w: number; h: number }
 
 export interface WorldState {
+  stageId: number;
   tick: number;
   timeMs: number;
   mode: DifficultyMode;
-  playerCount: 1 | 2 | 3 | 4;
+  playerCount: PlayerCount;
   players: PlayerState[];
   enemies: EnemyState[];
   projectiles: Projectile[]; // pre-allocated pool

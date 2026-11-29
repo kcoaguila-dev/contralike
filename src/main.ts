@@ -1,108 +1,253 @@
-// Entry point: fixed-timestep loop (rule 2).
-// Real frame time is accumulated (spikes clamped), the sim steps at a locked
-// 60 Hz, and the renderer interpolates prevPos -> currPos by the leftover alpha.
+// Entry point: fixed-timestep loop, 1-4P co-op live join, 6-stage progression,
+// 6-Boss Rush, 16-bit BGM switching, Pause / Audio / Key Remap UI, and Medals.
 import { FIXED_DT, MAX_FRAME_SPIKE_MS, msToTicks } from './sim/constants';
 import { createWorld, step } from './sim/sim';
 import { createPlayer } from './sim/player';
+import { STAGES, getStage } from './data/stages';
 import { TUNING } from './data/tuning';
-import type { DifficultyMode, WorldState } from './sim/types';
-import { InputManager, loadBindings } from './input/input';
+import type { DifficultyMode, PlayerCount, WorldState } from './sim/types';
+import { InputManager, P1_BINDINGS, P2_BINDINGS, loadBindings, saveBindings, type Bindings } from './input/input';
 import { Renderer } from './render/renderer';
 import { loadSprites } from './render/assets';
 import { SynthAudio } from './audio/synth';
+import { BgmPlayer } from './audio/bgm';
+import { formatTime, loadMedals, recordStageClear } from './ui/storage';
 
 const FIXED_MS = FIXED_DT * 1000;
 
-let world: WorldState = createWorld({ mode: 'standard', playerCount: 1 });
+let selectedStageId = 1;
+let world: WorldState = createWorld({ stageId: 1, mode: 'standard', playerCount: 1 });
 let running = false;
+let paused = false;
 let bossRush = false;
+
+// Run stats for Stage Clear Scorecard (tracked outside sim).
+let runDeaths = 0;
+let runDeflects = 0;
+let runKills = 0;
 
 const renderer = new Renderer();
 const audio = new SynthAudio();
+const bgm = new BgmPlayer(audio);
 const input = new InputManager();
-const bindings = loadBindings();
+let bindings = loadBindings();
 
 const hudEl = document.getElementById('hud') as HTMLElement;
 const bannerEl = document.getElementById('banner') as HTMLElement;
 const titleEl = document.getElementById('title') as HTMLElement;
+const pauseEl = document.getElementById('pause') as HTMLElement;
 const endEl = document.getElementById('endcard') as HTMLElement;
 const endTitle = document.getElementById('endTitle') as HTMLElement;
 const endText = document.getElementById('endText') as HTMLElement;
+const badge1cc = document.getElementById('badge1cc') as HTMLElement;
+const statsGrid = document.getElementById('statsGrid') as HTMLElement;
+const nextStageBtn = document.getElementById('nextStageBtn') as HTMLButtonElement;
 const modeLabel = document.getElementById('modeLabel') as HTMLElement;
+const stageGrid = document.getElementById('stageGrid') as HTMLElement;
+const stageSubtitle = document.getElementById('stageSubtitle') as HTMLElement;
+const coopStatus = document.getElementById('coopStatus') as HTMLElement;
+const muteTopBtn = document.getElementById('muteTopBtn') as HTMLButtonElement;
+const bindGrid = document.getElementById('bindGrid') as HTMLElement;
+const volMaster = document.getElementById('volMaster') as HTMLInputElement;
+const volBgm = document.getElementById('volBgm') as HTMLInputElement;
+const volSfx = document.getElementById('volSfx') as HTMLInputElement;
 
 declare global {
   interface Window { __GAME_DEBUG__?: { world: () => WorldState; stepTicks: (n: number) => void } }
 }
 
-function start(mode: DifficultyMode, rush: boolean): void {
+function renderStageSelector(): void {
+  const medals = loadMedals();
+  stageGrid.innerHTML = '';
+  for (const st of STAGES) {
+    const rec = medals[st.id];
+    const btn = document.createElement('button');
+    btn.className = `stage-btn${st.id === selectedStageId ? ' selected' : ''}`;
+    const medalText = rec?.noDeath ? '★ 1CC' : rec?.cleared ? '✓ CLEAR' : 'UNPLAYED';
+    const timeText = rec?.cleared ? ` · ${formatTime(rec.bestTimeMs)}` : '';
+    btn.innerHTML = `S${st.id}: ${st.name}<span class="s-meta"><span class="medal">${medalText}</span>${timeText}</span>`;
+    btn.addEventListener('click', () => {
+      selectedStageId = st.id;
+      stageSubtitle.textContent = `Stage ${st.id} — ${st.subtitle}`;
+      renderStageSelector();
+    });
+    stageGrid.appendChild(btn);
+  }
+}
+
+function syncAudioUi(): void {
+  const s = audio.getSettings();
+  volMaster.value = String(Math.round(s.masterVol * 100));
+  volBgm.value = String(Math.round(s.bgmVol * 100));
+  volSfx.value = String(Math.round(s.sfxVol * 100));
+  muteTopBtn.textContent = s.muted ? 'SOUND OFF' : 'SOUND ON';
+}
+
+const BIND_LABELS: [keyof Bindings, string][] = [
+  ['left', 'LEFT'], ['right', 'RIGHT'], ['up', 'UP'], ['down', 'DOWN'],
+  ['jump', 'JUMP'], ['fire', 'FIRE'], ['dash', 'DASH'], ['deflect', 'PARRY'],
+  ['aimLock', 'AIM LOCK'], ['swap', 'SWAP'],
+];
+
+let activeBindTab: 'p1' | 'p2' = 'p1';
+const tabP1 = document.getElementById('tabP1') as HTMLButtonElement | null;
+const tabP2 = document.getElementById('tabP2') as HTMLButtonElement | null;
+tabP1?.addEventListener('click', () => { activeBindTab = 'p1'; input.cancelCapture(); renderBindGrid(); });
+tabP2?.addEventListener('click', () => { activeBindTab = 'p2'; input.cancelCapture(); renderBindGrid(); });
+
+function renderBindGrid(): void {
+  tabP1?.classList.toggle('active', activeBindTab === 'p1');
+  tabP2?.classList.toggle('active', activeBindTab === 'p2');
+  const target = bindings[activeBindTab];
+  bindGrid.innerHTML = '';
+  for (const [key, label] of BIND_LABELS) {
+    const btn = document.createElement('button');
+    btn.className = 'bind-btn';
+    btn.innerHTML = `<span>${label}</span><b>${target[key]}</b>`;
+    btn.addEventListener('click', () => {
+      btn.classList.add('listening');
+      btn.innerHTML = `<span>${label}</span><b>PRESS KEY…</b>`;
+      input.captureNextKey((code) => {
+        bindings[activeBindTab][key] = code;
+        saveBindings(bindings);
+        renderBindGrid();
+      });
+    });
+    bindGrid.appendChild(btn);
+  }
+}
+
+function setPaused(next: boolean): void {
+  paused = next;
+  bgm.setDucked(next);
+  if (next) {
+    syncAudioUi();
+    renderBindGrid();
+    pauseEl.classList.remove('hidden');
+  } else {
+    input.cancelCapture();
+    pauseEl.classList.add('hidden');
+  }
+}
+
+function start(stageId: number, mode: DifficultyMode, rush: boolean): void {
+  selectedStageId = stageId;
   bossRush = rush;
-  const startCount = Math.min(4, 1 + input.joinRequests.size) as WorldState['playerCount'];
-  world = createWorld({ mode, playerCount: startCount });
+  runDeaths = 0; runDeflects = 0; runKills = 0;
+  const stage = getStage(stageId);
+  const count = input.desiredPlayerCount;
+  world = createWorld({ stageId, mode, playerCount: count });
   if (rush) {
-    // Boss Rush harness: jump straight to the boss checkpoint/arena.
-    world.checkpointX = 3220;
-    world.checkpointIndex = 1;
-    for (const p of world.players) { p.pos.x = 3300; p.prevPos.x = 3300; }
-    world.camera.x = 3220;
+    const bossCp = stage.checkpoints[stage.checkpoints.length - 1] ?? stage.length - 1080;
+    world.checkpointX = bossCp;
+    world.checkpointIndex = stage.checkpoints.length - 1;
+    for (const p of world.players) { p.pos.x = bossCp + 80 + p.id * 28; p.prevPos.x = p.pos.x; }
+    world.camera.x = bossCp;
     world.enemies = world.enemies.filter((e) => e.kind === 'boss');
   }
-  modeLabel.textContent = mode === 'classic' ? 'CLASSIC ARCADE · 1-HIT KILL' : 'STANDARD · 3 HP';
+  const modeText = mode === 'classic' ? 'CLASSIC 1-HIT' : 'STANDARD · 3 HP';
+  modeLabel.textContent = rush
+    ? `BOSS RUSH ${stageId}/6 · ${stage.bossName}`
+    : `STAGE ${stageId}: ${stage.name} · ${modeText}`;
   titleEl.classList.add('hidden');
   endEl.classList.add('hidden');
+  pauseEl.classList.add('hidden');
+  bannerEl.textContent = rush ? `BOSS RUSH — ${stage.bossName}` : `STAGE ${stageId} — ${stage.name}`;
+  paused = false;
   running = true;
+  bgm.setDucked(false);
+  bgm.setTrack(rush ? 'boss' : 'stage');
 }
 
-document.getElementById('startBtn')?.addEventListener('click', () => start('standard', false));
-document.getElementById('classicBtn')?.addEventListener('click', () => start('classic', false));
-document.getElementById('bossRushBtn')?.addEventListener('click', () => start('standard', true));
-document.getElementById('againBtn')?.addEventListener('click', () => start(world.mode, bossRush));
-window.addEventListener('keydown', (e) => {
-  if (e.code === 'Enter' && !running) { /* P2 join flag handled by InputManager */ }
-  if (e.code === 'KeyR' && (world.gameOver || world.stageComplete)) start(world.mode, bossRush);
-});
-
-function hud(): void {
-  hudEl.classList.toggle('many', world.players.length >= 3); // compact 2-col grid in 3-4P
-  // 16-bit neo-arcade panels (ui_stage_target): pixel-bordered P1 cyan /
-  // P2 amber boxes, segmented hearts (single diamond in Classic), and
-  // primary/reserve weapon slots with the active one highlighted.
-  const parts = world.players.map((p) => {
-    const hearts = world.mode === 'classic'
-      ? `<span class="diamond${p.alive ? '' : ' off'}">◆</span>`
-      : Array.from({ length: 3 }, (_, i) => `<span class="heart${i < p.hp ? '' : ' off'}">♥</span>`).join('');
-    const slots = p.weapons.map((w, i) =>
-      `<span class="slot${i === p.activeSlot ? ' active' : ''}">${w ? w.toUpperCase() : '——'}</span>`).join('');
-    const state = p.locomotion.kind === 'downed' ? '<span class="down">DOWN — REVIVE!</span>' : p.alive ? '' : '<span class="down">OUT</span>';
-    return `<div class="panel p${p.id + 1}"><span class="pname">P${p.id + 1}</span><span class="hearts">${hearts}</span><span class="slots">${slots}</span>${state}</div>`;
-  });
-  const status = world.stageComplete ? 'CLEAR!' : world.gameOver ? 'GAME OVER' : `CAM ${Math.round(world.camera.x)}`;
-  hudEl.innerHTML = `${parts.join('')}<div class="panel score"><span>SCORE <b>${world.score}</b></span><span>${status}</span></div>`;
+function respawnAtCheckpoint(): void {
+  const stage = getStage(world.stageId);
+  for (const p of world.players) {
+    p.alive = true;
+    p.hp = world.mode === 'classic' ? 1 : TUNING.playerMaxHpStandard;
+    p.pos.x = world.checkpointX + p.id * 24;
+    p.pos.y = stage.groundY - 48;
+    p.prevPos.x = p.pos.x; p.prevPos.y = p.pos.y;
+    p.vel.x = 0; p.vel.y = 0;
+    p.locomotion = { kind: 'idle' };
+    p.invulnTicks = msToTicks(1500);
+  }
+  world.camera.x = Math.max(0, world.checkpointX - 60);
+  setPaused(false);
 }
 
-/** Live-join helper shared by P2/P3/P4: spawn on the lead standing
- * player with spawn protection, rescale a living boss by the
- * bossHpScaleByPlayers ratio for the new count, and pair up any weapon
- * pickups still waiting ahead of the camera. */
-function addPlayer(id: number): void {
-  const lead = world.players.find((p) => p.alive && p.locomotion.kind !== 'downed') ?? world.players[0]!;
-  const np = createPlayer(id, lead.pos.x, lead.pos.y);
-  np.invulnTicks = msToTicks(1500);
-  const oldCount = world.playerCount;
-  world.players.push(np);
-  world.playerCount = (oldCount + 1) as WorldState['playerCount'];
-  const ratio = (TUNING.bossHpScaleByPlayers[world.playerCount - 1] ?? 1) / (TUNING.bossHpScaleByPlayers[oldCount - 1] ?? 1);
+function addLatePlayers(desired: PlayerCount): void {
+  if (desired <= world.playerCount) return;
+  const lead = world.players.find((p) => p.alive) ?? world.players[0]!;
+  const prevScale = TUNING.bossHpScaleByPlayers[world.playerCount - 1] ?? 1;
+  const nextScale = TUNING.bossHpScaleByPlayers[desired - 1] ?? 1;
+  for (let id = world.playerCount; id < desired; id++) {
+    const np = createPlayer(id, lead.pos.x, lead.pos.y);
+    np.invulnTicks = msToTicks(1500);
+    world.players.push(np);
+    bannerEl.textContent = `P${id + 1} JOINED`;
+  }
+  world.playerCount = desired;
+  const ratio = nextScale / prevScale;
   for (const e of world.enemies) {
     if (e.kind === 'boss' && e.alive) {
       e.hp = Math.round(e.hp * ratio);
       e.maxHp = Math.round(e.maxHp * ratio);
     }
   }
-  for (const pk of [...world.pickups]) {
-    if (pk.active && pk.paired && pk.pos.x > world.camera.x + world.camera.w) {
-      world.pickups.push({ id: pk.id + 500 + id * 1000, pos: { x: pk.pos.x + 44, y: pk.pos.y }, weapon: pk.weapon, active: true, paired: true });
-    }
-  }
-  bannerEl.textContent = `P${id + 1} JOINED`;
+}
+
+document.getElementById('startBtn')?.addEventListener('click', () => start(selectedStageId, 'standard', false));
+document.getElementById('classicBtn')?.addEventListener('click', () => start(selectedStageId, 'classic', false));
+document.getElementById('bossRushBtn')?.addEventListener('click', () => start(1, 'standard', true));
+document.getElementById('settingsBtn')?.addEventListener('click', () => setPaused(true));
+document.getElementById('pauseTopBtn')?.addEventListener('click', () => setPaused(!paused));
+document.getElementById('resumeBtn')?.addEventListener('click', () => setPaused(false));
+document.getElementById('restartCpBtn')?.addEventListener('click', () => { if (running) respawnAtCheckpoint(); });
+document.getElementById('restartStageBtn')?.addEventListener('click', () => start(world.stageId, world.mode, bossRush));
+document.getElementById('toTitleBtn')?.addEventListener('click', () => {
+  running = false; setPaused(false); endEl.classList.add('hidden'); titleEl.classList.remove('hidden');
+  renderStageSelector(); bgm.setTrack('title');
+});
+document.getElementById('endTitleBtn')?.addEventListener('click', () => {
+  running = false; endEl.classList.add('hidden'); titleEl.classList.remove('hidden');
+  renderStageSelector(); bgm.setTrack('title');
+});
+document.getElementById('againBtn')?.addEventListener('click', () => start(world.stageId, world.mode, bossRush));
+nextStageBtn.addEventListener('click', () => start(Math.min(STAGES.length, world.stageId + 1), world.mode, bossRush));
+
+const toggleMute = () => {
+  const cur = audio.getSettings();
+  audio.setSettings({ muted: !cur.muted });
+  syncAudioUi();
+};
+muteTopBtn.addEventListener('click', toggleMute);
+document.getElementById('muteBtn')?.addEventListener('click', toggleMute);
+volMaster.addEventListener('input', () => audio.setSettings({ masterVol: Number(volMaster.value) / 100 }));
+volBgm.addEventListener('input', () => audio.setSettings({ bgmVol: Number(volBgm.value) / 100 }));
+volSfx.addEventListener('input', () => audio.setSettings({ sfxVol: Number(volSfx.value) / 100 }));
+document.getElementById('resetBindsBtn')?.addEventListener('click', () => {
+  bindings = { p1: { ...P1_BINDINGS }, p2: { ...P2_BINDINGS } };
+  saveBindings(bindings);
+  renderBindGrid();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && running && !world.gameOver && !world.stageComplete) setPaused(!paused);
+  if (e.code === 'KeyR' && (world.gameOver || world.stageComplete)) start(world.stageId, world.mode, bossRush);
+});
+
+function hud(): void {
+  const parts = world.players.map((p) => {
+    const hearts = world.mode === 'classic'
+      ? `<span class="diamond${p.alive ? '' : ' off'}">◆</span>`
+      : Array.from({ length: 3 }, (_, i) => `<span class="heart${i < p.hp ? '' : ' off'}">♥</span>`).join('');
+    const slots = p.weapons.map((w, i) =>
+      `<span class="slot${i === p.activeSlot ? ' active' : ''}">${w ? w.toUpperCase() : '——'}</span>`).join('');
+    const state = p.locomotion.kind === 'downed' ? '<span class="down">DOWN!</span>' : p.alive ? '' : '<span class="down">OUT</span>';
+    return `<div class="panel p${p.id + 1}"><span class="pname">P${p.id + 1}</span><span class="hearts">${hearts}</span><span class="slots">${slots}</span>${state}</div>`;
+  });
+  const status = world.stageComplete ? 'CLEAR!' : world.gameOver ? 'GAME OVER' : `S${world.stageId} · ${formatTime(world.timeMs)}`;
+  hudEl.innerHTML = `${parts.join('')}<div class="panel score"><span>SCORE <b>${world.score}</b></span><span>${status}</span></div>`;
 }
 
 let last = performance.now();
@@ -114,62 +259,96 @@ function frame(now: number): void {
   let elapsed = now - last;
   last = now;
   if (elapsed > MAX_FRAME_SPIKE_MS) elapsed = MAX_FRAME_SPIKE_MS;
-  if (running) {
-    acc += elapsed;
-    let steps = 0;
-    while (acc >= FIXED_MS && steps < 5) {
-      const sampleCount = Math.min(4, Math.max(world.playerCount, 1 + input.joinRequests.size)) as WorldState['playerCount'];
-      const inputs = input.sample(bindings, sampleCount);
-      // Live joins (P2: Enter / pad 1, P3: F3 / pad 2, P4: F4 / pad 3):
-      // honor the next sequential slot via the shared addPlayer helper.
-      while (world.playerCount < 4 && input.joinRequests.has(world.playerCount)) {
-        addPlayer(world.playerCount);
-      }
-      step(world, inputs);
-      // Consume the per-tick event queue: audio + particles + banner.
-      renderer.handleEvents(world.events);
-      renderer.stepFx(world); // VFX timers run on the 60 Hz tick, not rAF
-      for (const ev of world.events) {
-        if (ev.type === 'HIT_CONFIRMED' && ev.killed) renderer.burst(ev.x, ev.y, 0xff4d2e, 8);
-        if (ev.type === 'PARRY_DEFLECT') renderer.burst(ev.x, ev.y, 0x67e8f9, 6);
-        if (ev.type === 'CHECKPOINT') bannerEl.textContent = 'CHECKPOINT';
-        if (ev.type === 'BOSS_PHASE_CHANGE') bannerEl.textContent = `BOSS — PHASE ${ev.phase}`;
-        if (ev.type === 'PLAYER_DOWNED') bannerEl.textContent = `P${ev.playerId + 1} DOWN — REVIVE!`;
-        if (ev.type === 'PLAYER_REVIVED') bannerEl.textContent = `P${ev.playerId + 1} REVIVED`;
-        if (ev.type === 'DROP_POD') bannerEl.textContent = `P${ev.playerId + 1} DROP-POD CATCH-UP`;
-      }
-      audio.handle(world.events);
-      acc -= FIXED_MS;
-      steps++;
-    }
-    if (steps === 5) acc = 0; // spiral-of-death guard
-    const alpha = Math.min(1, acc / FIXED_MS);
-    renderer.draw(world, alpha);
-    hud();
-    if ((world.gameOver || world.stageComplete) && !endShown) {
-      endShown = true;
-      endTitle.textContent = world.stageComplete ? 'STAGE CLEAR' : 'GAME OVER';
-      endText.textContent = world.stageComplete
-        ? `The Leviathan is down. Score ${world.score}. Press R or Play Again — Boss Rush is on the title screen.`
-        : `Score ${world.score}. Standard mode respawns at checkpoints in under half a second; the run ends when both soldiers fall.`;
-      endEl.classList.remove('hidden');
-    }
-    if (!world.gameOver && !world.stageComplete) endShown = false;
-  } else {
+
+  if (running && input.pollGamepadPause() && !world.gameOver && !world.stageComplete) setPaused(!paused);
+
+  if (!running) {
+    const c = input.desiredPlayerCount;
+    coopStatus.textContent = `${c} PLAYER${c > 1 ? 'S' : ''} READY · P2 press ENTER · P3/P4 connect Pads or press F3/F4`;
     renderer.draw(world, 1);
+    return;
   }
+
+  if (paused) {
+    acc = 0;
+    renderer.draw(world, 1);
+    return;
+  }
+
+  acc += elapsed;
+  let steps = 0;
+  while (acc >= FIXED_MS && steps < 5) {
+    const desired = input.desiredPlayerCount;
+    if (desired > world.playerCount) addLatePlayers(desired);
+    const inputs = input.sample(bindings, world.playerCount);
+    step(world, inputs);
+    renderer.handleEvents(world.events);
+    renderer.stepFx(world);
+    for (const ev of world.events) {
+      if (ev.type === 'HIT_CONFIRMED' && ev.killed) { runKills++; renderer.burst(ev.x, ev.y, 0xff4d2e, 8); }
+      if (ev.type === 'PARRY_DEFLECT') { runDeflects++; renderer.burst(ev.x, ev.y, 0x67e8f9, 6); }
+      if (ev.type === 'PLAYER_HIT' && ev.hpLeft === 0) runDeaths++;
+      if (ev.type === 'CHECKPOINT') bannerEl.textContent = 'CHECKPOINT';
+      if (ev.type === 'BOSS_PHASE_CHANGE') bannerEl.textContent = `BOSS — PHASE ${ev.phase}`;
+      if (ev.type === 'PLAYER_DOWNED') bannerEl.textContent = `P${ev.playerId + 1} DOWN — REVIVE!`;
+      if (ev.type === 'PLAYER_REVIVED') bannerEl.textContent = `P${ev.playerId + 1} REVIVED`;
+      if (ev.type === 'DROP_POD') bannerEl.textContent = `P${ev.playerId + 1} DROP-POD CATCH-UP`;
+    }
+    audio.handle(world.events);
+    acc -= FIXED_MS;
+    steps++;
+  }
+  if (steps === 5) acc = 0;
+
+  if (!world.stageComplete && !world.gameOver) {
+    bgm.setTrack(renderer.isBossOnCamera(world) ? 'boss' : 'stage');
+  }
+
+  const alpha = Math.min(1, acc / FIXED_MS);
+  renderer.draw(world, alpha);
+  hud();
+
+  if ((world.gameOver || world.stageComplete) && !endShown) {
+    endShown = true;
+    const stage = getStage(world.stageId);
+    const hasNext = world.stageId < STAGES.length;
+    if (world.stageComplete) {
+      recordStageClear(world.stageId, world.score, world.timeMs, runDeaths);
+      bgm.setTrack('victory');
+      endTitle.textContent = bossRush && !hasNext ? 'BOSS RUSH COMPLETE' : `STAGE ${world.stageId} CLEAR`;
+      endText.textContent = `${stage.bossName} destroyed!`;
+      badge1cc.classList.toggle('hidden', runDeaths > 0);
+      nextStageBtn.classList.toggle('hidden', !hasNext);
+      nextStageBtn.textContent = bossRush ? `NEXT BOSS (${world.stageId + 1}/6)` : `NEXT: STAGE ${world.stageId + 1}`;
+    } else {
+      endTitle.textContent = 'GAME OVER';
+      endText.textContent = 'Press R or Play Again to redeploy.';
+      badge1cc.classList.add('hidden');
+      nextStageBtn.classList.add('hidden');
+    }
+    statsGrid.innerHTML = `
+      <div class="stat-cell"><span>TIME</span><b>${formatTime(world.timeMs)}</b></div>
+      <div class="stat-cell"><span>SCORE</span><b>${world.score}</b></div>
+      <div class="stat-cell"><span>DEATHS</span><b>${runDeaths}</b></div>
+      <div class="stat-cell"><span>DEFLECTS</span><b>${runDeflects}</b></div>
+    `;
+    endEl.classList.remove('hidden');
+  }
+  if (!world.gameOver && !world.stageComplete) endShown = false;
 }
 
 async function boot(): Promise<void> {
   const host = document.getElementById('game');
-  const spritePromise = loadSprites(); // parallel with renderer init
+  const spritePromise = loadSprites();
   if (host) await renderer.init(host);
   renderer.attachSprites(await spritePromise);
   window.__GAME_DEBUG__ = {
     world: () => world,
     stepTicks: (n: number) => { for (let i = 0; i < n; i++) step(world, []); },
   };
-  hud(); // paint the panels once so the page is complete behind the title
+  renderStageSelector();
+  syncAudioUi();
+  hud();
   requestAnimationFrame(frame);
 }
 

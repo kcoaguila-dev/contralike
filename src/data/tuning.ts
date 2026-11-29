@@ -13,8 +13,8 @@ export const TUNING = {
   dashCooldownMs: 420,
   dashMomentumDecay: 0.86, // per-tick velocity retention after dash ends
   playerMaxHpStandard: 3,
-  respawnMs: 400,
-  spawnGraceMs: 3000, // enemies hold position at stage start — no deaths at spawn // < 0.5 s (spec)
+  respawnMs: 400, // < 0.5 s (spec)
+  spawnGraceMs: 3000, // enemies hold position at stage start — no deaths at spawn
   reviveWindowMs: 10_000,
   reviveChannelMs: 1_500,
   reviveRadius: 52,
@@ -28,8 +28,8 @@ export const TUNING = {
   deflectRange: 46,
   deflectArcDot: 0.15, // deflect cone around aim/facing
   bossHp1P: 220,
-  bossHpCoopScale: 1.5, // legacy 2P value; bossHpScaleByPlayers is the source of truth
-  bossHpScaleByPlayers: [1.0, 1.5, 1.9, 2.3], // index = playerCount - 1 (1P..4P)
+  bossHpCoopScale: 1.5,
+  bossHpScaleByPlayers: [1.0, 1.5, 1.9, 2.3] as readonly [number, number, number, number],
   minibossHp: 70,
 } as const;
 
