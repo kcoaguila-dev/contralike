@@ -133,7 +133,7 @@ export interface WorldState {
   tick: number;
   timeMs: number;
   mode: DifficultyMode;
-  playerCount: 1 | 2;
+  playerCount: 1 | 2 | 3 | 4;
   players: PlayerState[];
   enemies: EnemyState[];
   projectiles: Projectile[]; // pre-allocated pool

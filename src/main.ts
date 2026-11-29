@@ -36,7 +36,8 @@ declare global {
 
 function start(mode: DifficultyMode, rush: boolean): void {
   bossRush = rush;
-  world = createWorld({ mode, playerCount: input.p2Joined ? 2 : 1 });
+  const startCount = Math.min(4, 1 + input.joinRequests.size) as WorldState['playerCount'];
+  world = createWorld({ mode, playerCount: startCount });
   if (rush) {
     // Boss Rush harness: jump straight to the boss checkpoint/arena.
     world.checkpointX = 3220;
@@ -61,6 +62,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 function hud(): void {
+  hudEl.classList.toggle('many', world.players.length >= 3); // compact 2-col grid in 3-4P
   // 16-bit neo-arcade panels (ui_stage_target): pixel-bordered P1 cyan /
   // P2 amber boxes, segmented hearts (single diamond in Classic), and
   // primary/reserve weapon slots with the active one highlighted.
@@ -71,10 +73,36 @@ function hud(): void {
     const slots = p.weapons.map((w, i) =>
       `<span class="slot${i === p.activeSlot ? ' active' : ''}">${w ? w.toUpperCase() : '——'}</span>`).join('');
     const state = p.locomotion.kind === 'downed' ? '<span class="down">DOWN — REVIVE!</span>' : p.alive ? '' : '<span class="down">OUT</span>';
-    return `<div class="panel ${p.id === 1 ? 'p2' : 'p1'}"><span class="pname">P${p.id + 1}</span><span class="hearts">${hearts}</span><span class="slots">${slots}</span>${state}</div>`;
+    return `<div class="panel p${p.id + 1}"><span class="pname">P${p.id + 1}</span><span class="hearts">${hearts}</span><span class="slots">${slots}</span>${state}</div>`;
   });
   const status = world.stageComplete ? 'CLEAR!' : world.gameOver ? 'GAME OVER' : `CAM ${Math.round(world.camera.x)}`;
   hudEl.innerHTML = `${parts.join('')}<div class="panel score"><span>SCORE <b>${world.score}</b></span><span>${status}</span></div>`;
+}
+
+/** Live-join helper shared by P2/P3/P4: spawn on the lead standing
+ * player with spawn protection, rescale a living boss by the
+ * bossHpScaleByPlayers ratio for the new count, and pair up any weapon
+ * pickups still waiting ahead of the camera. */
+function addPlayer(id: number): void {
+  const lead = world.players.find((p) => p.alive && p.locomotion.kind !== 'downed') ?? world.players[0]!;
+  const np = createPlayer(id, lead.pos.x, lead.pos.y);
+  np.invulnTicks = msToTicks(1500);
+  const oldCount = world.playerCount;
+  world.players.push(np);
+  world.playerCount = (oldCount + 1) as WorldState['playerCount'];
+  const ratio = (TUNING.bossHpScaleByPlayers[world.playerCount - 1] ?? 1) / (TUNING.bossHpScaleByPlayers[oldCount - 1] ?? 1);
+  for (const e of world.enemies) {
+    if (e.kind === 'boss' && e.alive) {
+      e.hp = Math.round(e.hp * ratio);
+      e.maxHp = Math.round(e.maxHp * ratio);
+    }
+  }
+  for (const pk of [...world.pickups]) {
+    if (pk.active && pk.paired && pk.pos.x > world.camera.x + world.camera.w) {
+      world.pickups.push({ id: pk.id + 500 + id * 1000, pos: { x: pk.pos.x + 44, y: pk.pos.y }, weapon: pk.weapon, active: true, paired: true });
+    }
+  }
+  bannerEl.textContent = `P${id + 1} JOINED`;
 }
 
 let last = performance.now();
@@ -90,29 +118,12 @@ function frame(now: number): void {
     acc += elapsed;
     let steps = 0;
     while (acc >= FIXED_MS && steps < 5) {
-      const inputs = input.sample(bindings, world.playerCount);
-      // Late P2 join: Enter pressed after start adds player 2 live.
-      // No throwaway world: spawn P2 directly on P1's (legal) position with
-      // spawn protection, scale a living boss to co-op HP, and pair up any
-      // weapon pickups still waiting ahead of the camera.
-      if (input.p2Joined && world.playerCount === 1 && inputs.length > 1) {
-        const p1 = world.players[0]!;
-        const p2 = createPlayer(1, p1.pos.x, p1.pos.y);
-        p2.invulnTicks = msToTicks(1500);
-        world.players.push(p2);
-        world.playerCount = 2;
-        for (const e of world.enemies) {
-          if (e.kind === 'boss' && e.alive) {
-            e.hp = Math.round(e.hp * TUNING.bossHpCoopScale);
-            e.maxHp = Math.round(e.maxHp * TUNING.bossHpCoopScale);
-          }
-        }
-        for (const pk of [...world.pickups]) {
-          if (pk.active && pk.paired && pk.pos.x > world.camera.x + world.camera.w) {
-            world.pickups.push({ id: pk.id + 500, pos: { x: pk.pos.x + 44, y: pk.pos.y }, weapon: pk.weapon, active: true, paired: true });
-          }
-        }
-        bannerEl.textContent = 'P2 JOINED';
+      const sampleCount = Math.min(4, Math.max(world.playerCount, 1 + input.joinRequests.size)) as WorldState['playerCount'];
+      const inputs = input.sample(bindings, sampleCount);
+      // Live joins (P2: Enter / pad 1, P3: F3 / pad 2, P4: F4 / pad 3):
+      // honor the next sequential slot via the shared addPlayer helper.
+      while (world.playerCount < 4 && input.joinRequests.has(world.playerCount)) {
+        addPlayer(world.playerCount);
       }
       step(world, inputs);
       // Consume the per-tick event queue: audio + particles + banner.

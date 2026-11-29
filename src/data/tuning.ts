@@ -27,7 +27,8 @@ export const TUNING = {
   deflectRange: 46,
   deflectArcDot: 0.15, // deflect cone around aim/facing
   bossHp1P: 220,
-  bossHpCoopScale: 1.5,
+  bossHpCoopScale: 1.5, // legacy 2P value; bossHpScaleByPlayers is the source of truth
+  bossHpScaleByPlayers: [1.0, 1.5, 1.9, 2.3], // index = playerCount - 1 (1P..4P)
   minibossHp: 70,
 } as const;
 

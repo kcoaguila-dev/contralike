@@ -24,6 +24,10 @@ interface Muzzle { playerId: number; ticks: number }
 
 const ENEMY_POOL = 40;
 const GHOSTS_PER_PLAYER = 5;
+// 1-4P identity colors: P1 cyan, P2 amber, P3 emerald, P4 magenta.
+// P3/P4 reuse the p1/p2 sprite art with a tint (PLAYER_TINTS) — no new art.
+const PLAYER_COLORS = [0x22d3ee, 0xff8a3c, 0x34d399, 0xf472b6];
+const PLAYER_TINTS = [0xffffff, 0xffffff, 0x34d399, 0xf472b6];
 
 // Shared filter that whitens a sprite (RGB -> 1, alpha preserved) for the
 // 2-frame hit flash. Tint alone can't do this (tint multiplies).
@@ -95,7 +99,7 @@ export class Renderer {
   }
 
   private playerSprite(id: number): Sprite | null {
-    const t = this.tex(id === 0 ? 'p1' : 'p2');
+    const t = this.tex(id % 2 === 0 ? 'p1' : 'p2'); // P3 reuses p1 art, P4 reuses p2 art
     if (!t) return null;
     let s = this.playerSprites.get(id);
     if (!s) {
@@ -108,7 +112,7 @@ export class Renderer {
         const g = new Sprite(t);
         g.anchor.set(0.5, 1);
         g.visible = false;
-        g.tint = id === 0 ? 0x22d3ee : 0xff8a3c;
+        g.tint = PLAYER_COLORS[id] ?? 0xffffff;
         this.ghostLayer.addChild(g);
         ghosts.push({ sprite: g, life: 0 });
       }
@@ -335,7 +339,7 @@ export class Renderer {
         s.position.set(feetX, feetY);
         s.scale.set(p.facing, scaleY);
         s.rotation = rotation;
-        s.tint = downed ? 0x8a94a3 : 0xffffff;
+        s.tint = downed ? 0x8a94a3 : (PLAYER_TINTS[p.id] ?? 0xffffff);
         s.alpha = blink ? 0.35 : 1;
         s.filters = null;
       } else {
@@ -346,6 +350,11 @@ export class Renderer {
           this.entG.rect(x + 8, y + (downed ? 26 : 0), 16, 12).fill(downed ? 0x4b5563 : 0xf5f7fa);
           this.entG.rect(x + 16 + p.aim.x * 14 - 2, y + 22 + p.aim.y * 14 - 2, 5, 5).fill(0xffe066);
         }
+      }
+      // 3-4P readability: colored overhead pip so nobody loses their soldier.
+      if (state.playerCount >= 3 && p.alive) {
+        this.entG.rect(x + 8, y - 9, 16, 5).fill(0x0e1013);
+        this.entG.rect(x + 9, y - 8, 14, 3).fill(PLAYER_COLORS[p.id] ?? 0xffffff);
       }
       if (downed) {
         const frac = p.locomotion.kind === 'downed' ? p.locomotion.ticksLeft / 600 : 0;

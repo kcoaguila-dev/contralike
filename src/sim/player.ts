@@ -99,7 +99,7 @@ export function damagePlayer(world: WorldState, p: PlayerState, damage: number):
     const cur = activeWeapon(p);
     if (cur.tier > 0) p.weapons[p.activeSlot] = 'spread' in WEAPONS && cur.tier > 1 ? 'spread' : 'blaster';
     const partnerAlive = world.players.some((q) => q.id !== p.id && q.alive && q.locomotion.kind !== 'downed');
-    if (world.playerCount === 2 && partnerAlive) {
+    if (world.playerCount >= 2 && partnerAlive) {
       p.locomotion = { kind: 'downed', ticksLeft: msToTicks(TUNING.reviveWindowMs) };
       p.combat = { kind: 'ready' };
       p.vel.x = 0; p.vel.y = 0;

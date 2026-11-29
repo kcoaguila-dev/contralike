@@ -15,11 +15,17 @@
   /* 16-bit neo-arcade player panels: hard pixel border + inner shadow line */
   #hud .panel { display: flex; align-items: center; gap: 10px; background: #141a24; border: 2px solid #22d3ee; box-shadow: 0 0 0 2px #05070a, inset 0 0 0 1px rgba(0,0,0,.65); padding: 5px 10px; }
   #hud .panel.p2 { border-color: #ff8a3c; }
+  #hud .panel.p3 { border-color: #34d399; }
+  #hud .panel.p4 { border-color: #f472b6; }
+  #hud.many { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; }
+  #hud.many .panel.score { margin-left: 0; grid-column: 1 / -1; }
   #hud .panel.score { border-color: #39434f; margin-left: auto; color: #9ba5b4; }
   #hud .panel.score b { color: #ffe066; font-weight: 600; }
   #hud .pname { font-weight: 700; letter-spacing: .08em; color: #f5f7fa; }
   #hud .panel.p1 .pname { color: #22d3ee; }
   #hud .panel.p2 .pname { color: #ff8a3c; }
+  #hud .panel.p3 .pname { color: #34d399; }
+  #hud .panel.p4 .pname { color: #f472b6; }
   #hud .hearts { font-size: 15px; letter-spacing: 2px; }
   #hud .heart { color: #ff5d73; text-shadow: 1px 1px 0 #5c1020; }
   #hud .heart.off { color: #39434f; text-shadow: none; }
@@ -54,7 +60,7 @@
     <h2>STEEL RUN</h2>
     <p>Stage 1 — Crimson Dockyard. Run right, clear the harbour guardian, then face the Leviathan.</p>
     <p><b>P1</b> WASD move · Space jump · J fire · K dash (i-frames) · L deflect bullets · I aim-lock · U swap weapon<br/>
-    <b>P2</b> press <b>Enter</b> to join — Arrows + Numpad 0/1/2/3. Downed partners revive: stand close for 1.5s.</p>
+    <b>P2</b> press <b>Enter</b> to join — Arrows + Numpad 0/1/2/3. <b>P3/P4</b>: <b>F3</b>/<b>F4</b> or Start on pads 3/4. Downed partners revive: stand close for 1.5s.</p>
     <div>
       <button id="startBtn">START — STANDARD</button>
       <button id="classicBtn" class="alt">CLASSIC 1-HIT</button>

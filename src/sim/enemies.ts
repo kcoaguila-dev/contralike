@@ -16,7 +16,7 @@ export function createEnemy(id: number, kind: EnemyState['kind'], x: number, y: 
     turret: { w: 34, h: 30, hp: 5, armored: true },
     sniper: { w: 30, h: 44, hp: 3, armored: false },
     miniboss: { w: 76, h: 84, hp: TUNING.minibossHp, armored: true },
-    boss: { w: 110, h: 110, hp: Math.round(TUNING.bossHp1P * (playerCount === 2 ? TUNING.bossHpCoopScale : 1)), armored: true },
+    boss: { w: 110, h: 110, hp: Math.round(TUNING.bossHp1P * (TUNING.bossHpScaleByPlayers[playerCount - 1] ?? 1)), armored: true },
   };
   const d = base[kind];
   return {

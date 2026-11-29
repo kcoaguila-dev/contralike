@@ -8,14 +8,14 @@ import { aabbOverlap, enemyAabb, playerHurtbox, pointInAabb } from './collision'
 import { createEnemy, damageEnemy, stepEnemy } from './enemies';
 import { createPlayer, damagePlayer, stepPlayer } from './player';
 import { createProjectilePool } from './projectiles';
-import type { DifficultyMode, PlayerInput, WorldState } from './types';
+import type { DifficultyMode, PlayerInput, PlayerState, WorldState } from './types';
 import { NEUTRAL_INPUT } from './types';
 
 export { FIXED_DT };
 
 export interface CreateOpts {
   mode?: DifficultyMode;
-  playerCount?: 1 | 2;
+  playerCount?: 1 | 2 | 3 | 4;
   seed?: number;
 }
 
@@ -32,12 +32,16 @@ export function createWorld(opts: CreateOpts = {}): WorldState {
     stageComplete: false, bossDefeated: false, gameOver: false,
     hitStopTicks: 0, shakeTicks: 0, levelLength: STAGE1_LENGTH,
   };
-  if (playerCount === 2) world.players.push(createPlayer(1, 130, GROUND_Y - 48));
+  // Staggered spawns on the starting platform: 80, 116, 152, 188.
+  for (let i = 1; i < playerCount; i++) world.players.push(createPlayer(i, 80 + i * 36, GROUND_Y - 48));
   STAGE1_ENEMIES.forEach((s, i) => world.enemies.push(createEnemy(i + 1, s.kind, s.x, s.y, playerCount)));
   STAGE1_PICKUPS.forEach((s, i) => {
     world.pickups.push({ id: i + 1, pos: { x: s.x, y: s.y }, weapon: s.weapon, active: true, paired: s.paired ?? false });
-    if (s.paired && playerCount === 2) {
-      world.pickups.push({ id: 100 + i, pos: { x: s.x + 44, y: s.y }, weapon: s.weapon, active: true, paired: true });
+    // Paired pickups: one per player (up to 4), spaced 36 px so nobody fights over weapons.
+    if (s.paired && playerCount >= 2) {
+      for (let k = 1; k < Math.min(playerCount, 4); k++) {
+        world.pickups.push({ id: 100 * k + i, pos: { x: s.x + 36 * k, y: s.y }, weapon: s.weapon, active: true, paired: true });
+      }
     }
   });
   return world;
@@ -143,36 +147,50 @@ function stepPickups(world: WorldState): void {
 }
 
 function stepCoop(world: WorldState): void {
-  if (world.playerCount !== 2) return;
-  const [a, b] = world.players as [typeof world.players[0], typeof world.players[0]];
-  const pairs: [typeof a, typeof a][] = [[a, b], [b, a]];
-  for (const [downed, partner] of pairs) {
-    if (!downed || !partner) continue;
-    // Mid-battle revive: partner stands within radius for the channel time.
-    if (downed.locomotion.kind === 'downed' && partner.alive && partner.locomotion.kind !== 'downed') {
-      const d = Math.hypot(partner.pos.x - downed.pos.x, partner.pos.y - downed.pos.y);
-      if (d <= TUNING.reviveRadius) {
-        downed.reviveProgressTicks++;
-        if (downed.reviveProgressTicks >= msToTicks(TUNING.reviveChannelMs)) {
-          downed.locomotion = { kind: 'idle' };
-          downed.hp = 1; downed.alive = true;
-          downed.invulnTicks = msToTicks(1000);
-          downed.reviveProgressTicks = 0;
-          world.events.push({ type: 'PLAYER_REVIVED', playerId: downed.id, byId: partner.id });
+  if (world.playerCount < 2) return;
+  for (const p of world.players) {
+    // Mid-battle revive: any living, non-downed teammate within radius
+    // channels; multiple helpers stack but cap at 1.5x so it stays tense.
+    if (p.locomotion.kind === 'downed') {
+      let channels = 0;
+      let firstPartner: PlayerState | null = null;
+      for (const q of world.players) {
+        if (q.id === p.id || !q.alive || q.locomotion.kind === 'downed') continue;
+        if (Math.hypot(q.pos.x - p.pos.x, q.pos.y - p.pos.y) <= TUNING.reviveRadius) {
+          channels++;
+          firstPartner ??= q;
         }
-      } else if (downed.reviveProgressTicks > 0) downed.reviveProgressTicks--;
+      }
+      if (channels > 0 && firstPartner) {
+        p.reviveProgressTicks += Math.min(channels, 1.5);
+        if (p.reviveProgressTicks >= msToTicks(TUNING.reviveChannelMs)) {
+          p.locomotion = { kind: 'idle' };
+          p.hp = 1; p.alive = true;
+          p.invulnTicks = msToTicks(1000);
+          p.reviveProgressTicks = 0;
+          world.events.push({ type: 'PLAYER_REVIVED', playerId: p.id, byId: firstPartner.id });
+        }
+      } else if (p.reviveProgressTicks > 0) p.reviveProgressTicks--;
     }
-    // No screen-drag deaths: snagged behind camera > 2 s -> drop-pod forward.
-    if (downed.alive && downed.locomotion.kind !== 'downed') {
-      if (downed.pos.x + downed.spriteW < world.camera.x - 8) downed.offscreenTicks++;
-      else downed.offscreenTicks = 0;
-      if (downed.offscreenTicks >= msToTicks(TUNING.catchUpLagMs)) {
-        downed.pos.x = partner.pos.x + 40; downed.pos.y = partner.pos.y - 10;
-        downed.prevPos.x = downed.pos.x; downed.prevPos.y = downed.pos.y;
-        downed.vel.x = 0; downed.vel.y = 0;
-        downed.invulnTicks = msToTicks(1200);
-        downed.offscreenTicks = 0;
-        world.events.push({ type: 'DROP_POD', playerId: downed.id, x: downed.pos.x, y: downed.pos.y });
+    // No screen-drag deaths: snagged behind camera > 2 s -> drop-pod onto
+    // the nearest living lead teammate.
+    if (p.alive && p.locomotion.kind !== 'downed') {
+      if (p.pos.x + p.spriteW < world.camera.x - 8) p.offscreenTicks++;
+      else p.offscreenTicks = 0;
+      if (p.offscreenTicks >= msToTicks(TUNING.catchUpLagMs)) {
+        let lead: PlayerState | null = null;
+        for (const q of world.players) {
+          if (q.id === p.id || !q.alive || q.locomotion.kind === 'downed') continue;
+          if (!lead || q.pos.x > lead.pos.x) lead = q;
+        }
+        if (lead) {
+          p.pos.x = lead.pos.x + 40; p.pos.y = lead.pos.y - 10;
+          p.prevPos.x = p.pos.x; p.prevPos.y = p.pos.y;
+          p.vel.x = 0; p.vel.y = 0;
+          p.invulnTicks = msToTicks(1200);
+          p.offscreenTicks = 0;
+          world.events.push({ type: 'DROP_POD', playerId: p.id, x: p.pos.x, y: p.pos.y });
+        }
       }
     }
   }
@@ -181,11 +199,13 @@ function stepCoop(world: WorldState): void {
 function stepRespawns(world: WorldState): void {
   for (const p of world.players) {
     if (p.alive || p.locomotion.kind === 'downed') continue;
-    const partnerAlive = world.players.some((q) => q.id !== p.id && q.alive && q.locomotion.kind !== 'downed');
-    if (world.playerCount === 2 && !partnerAlive) { if (!world.gameOver) { world.gameOver = true; world.events.push({ type: 'GAME_OVER' }); } continue; }
-    // Co-op bleed-out: a dead partner stays out until the survivor reaches a
-    // NEW checkpoint — no free auto-respawn, no life-stealing.
-    if (world.playerCount === 2 && world.checkpointIndex <= p.deathCheckpoint) continue;
+    // Someone still standing (alive and not downed) keeps the run alive;
+    // GAME_OVER only when zero players are standing.
+    const anyStanding = world.players.some((q) => q.alive && q.locomotion.kind !== 'downed');
+    if (world.playerCount >= 2 && !anyStanding) { if (!world.gameOver) { world.gameOver = true; world.events.push({ type: 'GAME_OVER' }); } continue; }
+    // Co-op bleed-out: a dead player stays out until a living teammate
+    // reaches a NEW checkpoint — no free auto-respawn, no life-stealing.
+    if (world.playerCount >= 2 && world.checkpointIndex <= p.deathCheckpoint) continue;
     if (world.playerCount === 1) {
       if (world.mode === 'classic') { if (!world.gameOver) { world.gameOver = true; world.events.push({ type: 'GAME_OVER' }); } continue; }
     }
@@ -202,10 +222,6 @@ function stepRespawns(world: WorldState): void {
       p.locomotion = { kind: 'idle' };
       world.events.push({ type: 'PLAYER_RESPAWNED', playerId: p.id });
     }
-  }
-  if (world.playerCount === 1) {
-    const p = world.players[0];
-    if (p && !p.alive && world.mode !== 'classic') { /* handled above */ }
   }
 }
 
