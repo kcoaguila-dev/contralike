@@ -56,7 +56,8 @@
   .overlay { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(8,10,14,.90); text-align: center; padding: 14px 18px; overflow-y: auto; }
   .overlay h2 { font-family: var(--px-font); font-size: 22px; letter-spacing: .08em; margin: 0 0 8px; color: #f5f7fa; text-shadow: 3px 3px 0 #05070a; }
   .overlay p { color: #cbd5e1; max-width: 64ch; line-height: 1.35; margin: 4px 0; font-size: 18px; }
-  .overlay-hint { font-family: var(--px-font); font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
+  .overlay-hint { font-family: var(--px-font); font-size: 8.5px; color: #64748b; margin-top: 10px !important; white-space: nowrap; }
+  #stageSubtitle { white-space: nowrap; font-size: 17px; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
   /* 16-bit pixel-bevel buttons */
   .overlay button {
@@ -74,7 +75,7 @@
   /* --- Title screen: attract backdrop + arcade emblem + vertical menu --- */
   #title { background: linear-gradient(180deg, rgba(6,8,12,.60), rgba(6,8,12,.84)); justify-content: center; }
   .logo-kicker { font-family: var(--px-font); font-size: 11px; letter-spacing: .55em; color: #67e8f9; text-shadow: 2px 2px 0 #05070a; margin-left: .55em; }
-  .logo-main { font-family: var(--px-font); font-size: 47px; letter-spacing: .04em; margin: 10px 0 4px; color: #ffd23e; background: linear-gradient(180deg, #fff7d6 0%, #ffd23e 32%, #ff8a3c 58%, #ff4d2e 80%, #991b1b 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(3px 3px 0 #05070a) drop-shadow(0 0 20px rgba(255,77,46,.35)); }
+  .logo-main { font-family: var(--px-font); font-size: 47px; letter-spacing: .04em; margin: 10px 0 4px; color: #ffd23e; text-shadow: 0 2px 0 #ff8a3c, 0 4px 0 #ff4d2e, 0 6px 0 #991b1b, 3px 7px 0 #05070a, 0 0 22px rgba(255,77,46,.45); }
   .arcade-menu { display: flex; flex-direction: column; gap: 8px; width: 348px; max-width: 86%; margin-top: 14px; }
   .arcade-menu button { position: relative; width: 100%; text-align: left; padding-left: 38px; }
   .arcade-menu button.pad-focus::before, .arcade-menu button:focus-visible::before, .arcade-menu button:hover::before {
@@ -129,7 +130,7 @@
   .hidden { display: none !important; }
 </style>
 </head>
-<body>
+<body class="menu-mode">
 <div id="viewport">
 <div id="stage">
   <div id="game"></div>
@@ -171,7 +172,7 @@
     <div class="btn-row">
       <button id="stagesBackBtn" class="alt">◀ BACK</button>
     </div>
-    <p class="overlay-hint">PICK A STAGE, THEN PLAY FROM THE TITLE · ○ / ESC — BACK</p>
+    <p class="overlay-hint">PICK A STAGE · ○ / ESC — BACK</p>
   </div>
 
   <div id="pause" class="overlay hidden">

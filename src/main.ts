@@ -85,7 +85,7 @@ function renderStageSelector(): void {
     const btn = document.createElement('button');
     const locked = !isStageUnlocked(st.id, DEMO);
     btn.className = `stage-btn${st.id === selectedStageId ? ' selected' : ''}${locked ? ' locked' : ''}`;
-    btn.style.borderLeft = `10px solid ${STAGE_ACCENTS[st.id] ?? '#334155'}`;
+    btn.style.setProperty('border-left', `10px solid ${STAGE_ACCENTS[st.id] ?? '#334155'}`, 'important');
     if (locked) {
       btn.disabled = true;
       btn.innerHTML = `S${st.id}: ${st.name}<span class="s-meta">VS ${st.bossName}</span><span class="s-meta"><span class="medal">LOCKED · FULL GAME</span></span>`;
@@ -568,7 +568,7 @@ function frame(now: number): void {
     const maxPan = Math.max(0, getStage(1).length - world.camera.w);
     const phase = (now / 16.7) % 7200;
     const tri = phase < 3600 ? phase / 3600 : 2 - phase / 3600;
-    world.camera.x = Math.round(tri * maxPan * 0.94);
+    world.camera.x = Math.round(tri * maxPan * 0.66);
     world.tick++;
     renderer.draw(world, 1);
     return;
