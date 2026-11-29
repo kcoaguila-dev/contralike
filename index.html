@@ -98,7 +98,8 @@
   .stage-btn .medal { color: #ffe066; }
   .menu-cols { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 12px; width: 100%; max-width: 780px; text-align: left; margin-top: 6px; }
   /* Zero-scroll tabbed pause: fixed frame, header / panel / actions. */
-  #pause { height: 100%; overflow: hidden; justify-content: space-between; padding: 14px 20px; }
+  #pause { height: 100%; overflow: hidden; justify-content: space-between; padding: 14px 20px; background: #0a0d12; }
+  #stageSelect, #endcard { background: rgba(8,10,14,.96); }
   .pause-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .pause-head h2 { margin: 0; font-size: 19px; }
   .pause-tabs { display: flex; gap: 6px; align-items: center; }
@@ -220,7 +221,7 @@
             <span id="deadzoneLabel">Stick Deadzone: 25%</span>
             <input id="padDeadzone" type="range" min="10" max="50" step="5" value="25" />
           </div>
-          <p class="panel-note">SELECT A BINDING, THEN PRESS A PAD BUTTON · CONFLICTS AUTO-SWAP</p>
+          <p class="panel-note">SELECT, THEN PRESS A BUTTON · AUTO-SWAP</p>
         </div>
         <div class="gp-right">
           <h3><span>CONTROLLER</span><span id="padFamilyBadge" class="pad-badge">PLAYSTATION</span></h3>
@@ -233,8 +234,6 @@
           <rect x="244" y="34" width="64" height="16" rx="6" class="dg-btn" data-dg="5" />
           <text x="84" y="45" class="dg-cap" id="dg-t4">L1</text>
           <text x="276" y="45" class="dg-cap" id="dg-t5">R1</text>
-          <text x="70" y="62" class="dg-label" text-anchor="middle" id="dg-l4">AIM LOCK</text>
-          <text x="290" y="62" class="dg-label" text-anchor="middle" id="dg-l5">SWAP</text>
           <rect x="20" y="52" width="320" height="118" rx="56" style="fill:#1b2434;stroke:#475569;stroke-width:2" />
           <rect x="150" y="60" width="60" height="17" rx="3" class="dg-btn" data-dg="17" />
           <circle cx="138" cy="86" r="6" class="dg-btn" data-dg="8" />
@@ -257,6 +256,10 @@
           <text x="343" y="106" class="dg-label" id="dg-l1">DASH</text>
           <text x="298" y="158" class="dg-label" text-anchor="middle" id="dg-l0">JUMP</text>
           <text x="253" y="106" class="dg-label" text-anchor="end" id="dg-l2">FIRE</text>
+        
+          <text x="70" y="62" class="dg-label" text-anchor="middle" id="dg-l4">AIM LOCK</text>
+        
+          <text x="290" y="62" class="dg-label" text-anchor="middle" id="dg-l5">SWAP</text>
         </g></svg>
           <div id="padDebug" class="pad-status">NO GAMEPAD — PRESS ANY PAD BUTTON</div>
         </div>
