@@ -117,12 +117,23 @@ function hideStageSelect(): void {
   titleEl.classList.remove('hidden');
 }
 
+const volValEls = {
+  master: document.getElementById('volMasterVal'),
+  bgm: document.getElementById('volBgmVal'),
+  sfx: document.getElementById('volSfxVal'),
+};
+function syncAudioReadouts(): void {
+  if (volValEls.master) volValEls.master.textContent = `${volMaster.value}%`;
+  if (volValEls.bgm) volValEls.bgm.textContent = `${volBgm.value}%`;
+  if (volValEls.sfx) volValEls.sfx.textContent = `${volSfx.value}%`;
+}
 function syncAudioUi(): void {
   const s = audio.getSettings();
   volMaster.value = String(Math.round(s.masterVol * 100));
   volBgm.value = String(Math.round(s.bgmVol * 100));
   volSfx.value = String(Math.round(s.sfxVol * 100));
   muteTopBtn.textContent = s.muted ? 'SOUND OFF' : 'SOUND ON';
+  syncAudioReadouts();
 }
 
 const BIND_LABELS: [keyof Bindings, string][] = [
@@ -263,7 +274,7 @@ function pollMenuNav(now: number): void {
     return;
   }
   if (root !== menuNav.root) { menuNav.root = root; menuNav.idx = 0; }
-  const els = [...root.querySelectorAll('button, input[type="range"]')].filter((b) => !b.classList.contains('hidden') && !(b as HTMLButtonElement).disabled) as HTMLElement[];
+  const els = [...root.querySelectorAll('button, input[type="range"]')].filter((b) => !b.classList.contains('hidden') && b.closest('.hidden') === null && !(b as HTMLButtonElement).disabled) as HTMLElement[];
   menuNav.els = els;
   if (els.length === 0) return;
   menuNav.idx = Math.max(0, Math.min(menuNav.idx, els.length - 1));
@@ -317,8 +328,40 @@ function pollMenuNav(now: number): void {
   if (edge(0) && focused && !(focused instanceof HTMLInputElement)) focused.click();
   if (edge(1) && root === pauseEl) setPaused(false);
   if (edge(1) && root === stageSelectEl) hideStageSelect();
+  // L1 / R1 flip the pause tabs (never while a remap capture is listening).
+  if (root === pauseEl) {
+    if (edge(5)) cyclePauseTab(1);
+    if (edge(4)) cyclePauseTab(-1);
+  }
   if (edge(9) && root === titleEl) document.getElementById('startBtn')?.click();
 }
+
+type PauseTab = 'gamepad' | 'keyboard' | 'audio';
+const PAUSE_TABS: PauseTab[] = ['gamepad', 'keyboard', 'audio'];
+let pauseTab: PauseTab = 'keyboard';
+const pausePanels: Record<PauseTab, HTMLElement | null> = {
+  gamepad: document.getElementById('ppGamepad'),
+  keyboard: document.getElementById('ppKeyboard'),
+  audio: document.getElementById('ppAudio'),
+};
+const pauseTabBtns: Record<PauseTab, HTMLElement | null> = {
+  gamepad: document.getElementById('ptabGamepad'),
+  keyboard: document.getElementById('ptabKeyboard'),
+  audio: document.getElementById('ptabAudio'),
+};
+function showPauseTab(tab: PauseTab): void {
+  pauseTab = tab;
+  for (const t of PAUSE_TABS) {
+    pausePanels[t]?.classList.toggle('hidden', t !== tab);
+    pauseTabBtns[t]?.classList.toggle('active', t === tab);
+  }
+}
+function cyclePauseTab(dir: 1 | -1): void {
+  const i = PAUSE_TABS.indexOf(pauseTab);
+  showPauseTab(PAUSE_TABS[(i + dir + PAUSE_TABS.length) % PAUSE_TABS.length]!);
+  menuNav.idx = 0; // focus restarts at the new tab's first visible control
+}
+for (const t of PAUSE_TABS) pauseTabBtns[t]?.addEventListener('click', () => showPauseTab(t));
 
 function setPaused(next: boolean): void {
   paused = next;
@@ -327,6 +370,9 @@ function setPaused(next: boolean): void {
     syncAudioUi();
     renderBindGrid();
     renderPadBindGrid();
+    // Default tab: GAMEPAD when a real pad is connected, else KEYBOARD.
+    const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) as Gamepad[] : [];
+    showPauseTab(pads.some((p) => InputManager.isRealGamepad(p)) ? 'gamepad' : 'keyboard');
     pauseEl.classList.remove('hidden');
   } else {
     input.cancelCapture();
@@ -460,9 +506,9 @@ const toggleMute = () => {
 };
 muteTopBtn.addEventListener('click', toggleMute);
 document.getElementById('muteBtn')?.addEventListener('click', toggleMute);
-volMaster.addEventListener('input', () => audio.setSettings({ masterVol: Number(volMaster.value) / 100 }));
-volBgm.addEventListener('input', () => audio.setSettings({ bgmVol: Number(volBgm.value) / 100 }));
-volSfx.addEventListener('input', () => audio.setSettings({ sfxVol: Number(volSfx.value) / 100 }));
+volMaster.addEventListener('input', () => { audio.setSettings({ masterVol: Number(volMaster.value) / 100 }); syncAudioReadouts(); });
+volBgm.addEventListener('input', () => { audio.setSettings({ bgmVol: Number(volBgm.value) / 100 }); syncAudioReadouts(); });
+volSfx.addEventListener('input', () => { audio.setSettings({ sfxVol: Number(volSfx.value) / 100 }); syncAudioReadouts(); });
 document.getElementById('resetBindsBtn')?.addEventListener('click', () => {
   bindings = { p1: { ...P1_BINDINGS }, p2: { ...P2_BINDINGS } };
   saveBindings(bindings);
@@ -501,7 +547,7 @@ function updatePadDebug(): void {
   if (!padDebugEl || pauseEl.classList.contains('hidden')) return;
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) as Gamepad[] : [];
   if (pads.length === 0) {
-    padDebugEl.textContent = 'No gamepad detected — press any button on the pad.';
+    padDebugEl.textContent = 'NO GAMEPAD — PRESS ANY PAD BUTTON';
     return;
   }
   const real = pads.find((p) => !/remote/i.test(p.id) && p.axes.length >= 4 && p.buttons.length >= 10);
@@ -516,12 +562,13 @@ function updatePadDebug(): void {
   }
   const stick = document.getElementById('dg-stick');
   if (stick && real) stick.classList.toggle('on', Math.abs(real.axes[0] ?? 0) > 0.4 || Math.abs(real.axes[1] ?? 0) > 0.4);
-  padDebugEl.textContent = pads.map((p) => {
-    const pressed: number[] = [];
-    p.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.4) pressed.push(i); });
-    const ignored = /remote/i.test(p.id) || p.axes.length < 4 || p.buttons.length < 10;
-    return `PAD ${p.index + 1}: ${p.id.slice(0, 30)} · mapping: ${p.mapping || 'none'} · buttons: ${pressed.length ? pressed.join(',') : '—'} · stick: ${(p.axes[0] ?? 0).toFixed(1)},${(p.axes[1] ?? 0).toFixed(1)}${ignored ? ' · IGNORED — not a game controller' : ''}`;
-  }).join('\n');
+  if (!real) {
+    padDebugEl.textContent = 'PAD IGNORED — NOT A GAME CONTROLLER';
+    return;
+  }
+  const pressed: number[] = [];
+  real.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.4) pressed.push(i); });
+  padDebugEl.textContent = `PAD ${real.index + 1} · ${detectPadFamily(real.id).toUpperCase()} · BTNS ${pressed.length ? pressed.join(',') : '—'} · STICK ${(real.axes[0] ?? 0).toFixed(1)},${(real.axes[1] ?? 0).toFixed(1)}`;
 }
 
 // Cabinet fit: #stage is a fixed 960x540 screen scaled to the viewport
