@@ -1,0 +1,76 @@
+// Gamepad robustness (Kazuo's report: controller could not jump, and
+// D-pad left felt wrong on his Android + pad setup). The input layer now:
+//  1. counts a button as pressed when only its analog `value` is reported
+//     (some Android/WebView stacks never set `pressed`),
+//  2. assigns players to CONNECTED pads in order, skipping phantom slots
+//     (a virtual pad at index 0 must not steal P1),
+//  3. reads the D-pad hat axis on non-standard pads (older stacks report
+//     the D-pad as axes[9], not buttons 12-15).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InputManager, P1_BINDINGS, P2_BINDINGS } from '../src/input/input';
+
+type FakeBtn = { pressed: boolean; value: number };
+function fakePad(opts: {
+  index?: number; mapping?: string;
+  buttons?: Record<number, Partial<FakeBtn>>;
+  axes?: number[];
+}): Gamepad {
+  const buttons: FakeBtn[] = Array.from({ length: 17 }, (_, i) => ({
+    pressed: opts.buttons?.[i]?.pressed ?? false,
+    value: opts.buttons?.[i]?.value ?? (opts.buttons?.[i]?.pressed ? 1 : 0),
+  }));
+  return {
+    index: opts.index ?? 0,
+    mapping: opts.mapping ?? 'standard',
+    buttons, axes: opts.axes ?? [0, 0, 0, 0],
+  } as unknown as Gamepad;
+}
+
+function managerWithPads(pads: (Gamepad | null)[]): InputManager {
+  vi.stubGlobal('window', { addEventListener: () => undefined });
+  vi.stubGlobal('navigator', { getGamepads: () => pads });
+  return new InputManager();
+}
+const BINDINGS = { p1: P1_BINDINGS, p2: P2_BINDINGS };
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('gamepad input robustness', () => {
+  it('jump registers when the pad reports value without pressed', () => {
+    const im = managerWithPads([fakePad({ buttons: { 0: { pressed: false, value: 1 } } })]);
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.jumpHeld).toBe(true);
+    expect(p1?.jumpPressed).toBe(true);
+    const [p1b] = im.sample(BINDINGS, 1); // held: no fresh edge
+    expect(p1b?.jumpPressed).toBe(false);
+  });
+
+  it('a phantom pad at index 0 does not steal P1 from the real pad', () => {
+    const real = fakePad({ index: 1, buttons: { 0: { pressed: true } }, axes: [-1, 0, 0, 0] });
+    const im = managerWithPads([null, real]);
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.moveX).toBe(-1);
+    expect(p1?.jumpPressed).toBe(true);
+  });
+
+  it('standard pads keep the classic layout (Cross jumps, Circle dashes)', () => {
+    const im = managerWithPads([fakePad({ buttons: { 0: { pressed: true }, 1: { pressed: true } } })]);
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.jumpPressed).toBe(true);
+    expect(p1?.dashPressed).toBe(true);
+  });
+
+  it('D-pad left works via the hat axis on non-standard pads', () => {
+    const axes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.714]; // hat: left
+    const im = managerWithPads([fakePad({ mapping: '', axes })]);
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.moveX).toBe(-1);
+  });
+
+  it('hat axis is ignored on standard-mapping pads (no phantom inputs)', () => {
+    const axes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.714];
+    const im = managerWithPads([fakePad({ mapping: 'standard', axes })]);
+    const [p1] = im.sample(BINDINGS, 1);
+    expect(p1?.moveX).toBe(0);
+  });
+});

@@ -34,6 +34,13 @@ export function saveBindings(b: { p1: Bindings; p2: Bindings }): void {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(b)); } catch { /* private mode */ }
 }
 
+/** Defensive button read: some Android/WebView pads report the analog
+ *  value without ever setting `pressed`. Either signal counts. */
+export function padButton(pad: Gamepad, index: number): boolean {
+  const b = pad.buttons[index];
+  return !!b && (b.pressed || b.value > 0.4);
+}
+
 export class InputManager {
   private keys = new Set<string>();
   private prev = new Map<string, boolean>();
@@ -61,12 +68,22 @@ export class InputManager {
 
   get p2Joined(): boolean { return (this.joinedMask & 2) !== 0; }
 
+  /** Connected pads in order, with empty/phantom slots removed. On
+   *  Android a device can enumerate a virtual pad at index 0; assigning
+   *  players to raw indices would hand P1 a ghost and the real pad to P2. */
+  private connectedPads(): Gamepad[] {
+    const raw = navigator.getGamepads ? navigator.getGamepads() : [];
+    const out: Gamepad[] = [];
+    for (const p of raw) if (p) out.push(p);
+    return out;
+  }
+
   get desiredPlayerCount(): PlayerCount {
-    // Poll pads 1..3 for Start/A press to allow live controller drop-in.
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    // Poll pads 2..4 (by connection order) for Start/A to allow drop-in.
+    const pads = this.connectedPads();
     for (let idx = 1; idx < 4; idx++) {
       const pad = pads[idx];
-      if (pad && ((pad.buttons[0]?.pressed ?? false) || (pad.buttons[9]?.pressed ?? false))) {
+      if (pad && (padButton(pad, 0) || padButton(pad, 9))) {
         this.joinedMask |= 1 << idx;
       }
     }
@@ -85,11 +102,11 @@ export class InputManager {
   }
 
   pollGamepadPause(): boolean {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = this.connectedPads();
     for (let i = 0; i < 4; i++) {
       const pad = pads[i];
-      const now = pad?.buttons[9]?.pressed ?? false;
-      const key = `pad${i}start`;
+      const now = pad ? padButton(pad, 9) : false;
+      const key = `pad${pad?.index ?? i}start`;
       const was = this.prev.get(key) ?? false;
       this.prev.set(key, now);
       if (now && !was) return true;
@@ -128,24 +145,32 @@ export class InputManager {
       input.swapPressed = this.pressed(b.swap);
     }
     // Gamepad: stick/dpad move, RT/X fire, A jump, B dash, Y deflect, LB aim-lock, RB swap.
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    const pad = pads[padIndex];
+    const pad = this.connectedPads()[padIndex];
     if (pad) {
       const ax = pad.axes[0] ?? 0; const ay = pad.axes[1] ?? 0;
       if (Math.abs(ax) > 0.25) mx = ax > 0 ? 1 : -1;
       if (Math.abs(ay) > 0.35) my = ay > 0 ? 1 : -1;
-      if (pad.buttons[14]?.pressed) mx = -1;
-      if (pad.buttons[15]?.pressed) mx = 1;
-      if (pad.buttons[12]?.pressed) my = -1;
-      if (pad.buttons[13]?.pressed) my = 1;
-      const jumpNow = pad.buttons[0]?.pressed ?? false;
+      if (padButton(pad, 14)) mx = -1;
+      if (padButton(pad, 15)) mx = 1;
+      if (padButton(pad, 12)) my = -1;
+      if (padButton(pad, 13)) my = 1;
+      // Non-standard pads (older Android/Bluetooth stacks) report the
+      // D-pad as a hat axis instead of buttons 12-15 — read it as well.
+      if (pad.mapping !== 'standard' && pad.axes.length > 9) {
+        const hs = Math.round((pad.axes[9] ?? 0) * 7);
+        if (hs === 3 || hs === 5 || hs === 7) mx = -1;
+        if (hs === -1 || hs === -3 || hs === -5) mx = 1;
+        if (hs === -7 || hs === -5 || hs === 7) my = -1;
+        if (hs === -1 || hs === 1 || hs === 3) my = 1;
+      }
+      const jumpNow = padButton(pad, 0);
       input.jumpHeld = input.jumpHeld || jumpNow;
       input.jumpPressed = input.jumpPressed || this.padEdge(padIndex, 'jump', jumpNow);
-      input.fireHeld = input.fireHeld || (pad.buttons[7]?.pressed ?? false) || (pad.buttons[2]?.pressed ?? false);
-      input.dashPressed = input.dashPressed || this.padEdge(padIndex, 'dash', pad.buttons[1]?.pressed ?? false);
-      input.deflectPressed = input.deflectPressed || this.padEdge(padIndex, 'deflect', pad.buttons[3]?.pressed ?? false);
-      input.swapPressed = input.swapPressed || this.padEdge(padIndex, 'swap', pad.buttons[5]?.pressed ?? false);
-      input.aimLockHeld = input.aimLockHeld || (pad.buttons[4]?.pressed ?? false);
+      input.fireHeld = input.fireHeld || padButton(pad, 7) || padButton(pad, 2);
+      input.dashPressed = input.dashPressed || this.padEdge(padIndex, 'dash', padButton(pad, 1));
+      input.deflectPressed = input.deflectPressed || this.padEdge(padIndex, 'deflect', padButton(pad, 3));
+      input.swapPressed = input.swapPressed || this.padEdge(padIndex, 'swap', padButton(pad, 5));
+      input.aimLockHeld = input.aimLockHeld || padButton(pad, 4);
     }
     input.moveX = (mx === 0 ? 0 : mx > 0 ? 1 : -1) as -1 | 0 | 1;
     input.moveY = (my === 0 ? 0 : my > 0 ? 1 : -1) as -1 | 0 | 1;
