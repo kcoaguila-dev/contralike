@@ -6,8 +6,9 @@ TextureStyle.defaultOptions.scaleMode = 'nearest';
 
 export type EnemySpriteKey = EnemyKind | 'boss_2' | 'boss_3' | 'boss_4' | 'boss_5' | 'boss_6';
 export type PickupSpriteName = 'pickup_blaster' | 'pickup_spread' | 'pickup_laser' | 'pickup_arc' | 'pickup_flame';
-export type SpriteName = 'p1' | 'p2' | EnemySpriteKey | PickupSpriteName;
-export type StripName = 'p1_run' | 'p2_run' | 'p1_jump' | 'p2_jump';
+export type FxSpriteName = 'flame_vent' | 'revive_beacon' | 'drop_pod';
+export type SpriteName = 'p1' | 'p2' | EnemySpriteKey | PickupSpriteName | FxSpriteName;
+export type StripName = 'p1_run' | 'p2_run' | 'p1_jump' | 'p2_jump' | 'flame_jet';
 
 export interface BiomeTileTextures {
   readonly groundTop: Texture;
@@ -54,6 +55,9 @@ const FILES: Record<SpriteName, string> = {
   pickup_laser: 'pickup_laser.png',
   pickup_arc: 'pickup_arc.png',
   pickup_flame: 'pickup_flame.png',
+  flame_vent: 'flame_vent.png',
+  revive_beacon: 'revive_beacon.png',
+  drop_pod: 'drop_pod.png',
 };
 
 const STRIPS: Record<StripName, { file: string; frameW: number; frameH: number }> = {
@@ -61,6 +65,7 @@ const STRIPS: Record<StripName, { file: string; frameW: number; frameH: number }
   p2_run: { file: 'p2_run.png', frameW: 32, frameH: 48 },
   p1_jump: { file: 'p1_jump.png', frameW: 32, frameH: 48 },
   p2_jump: { file: 'p2_jump.png', frameW: 32, frameH: 48 },
+  flame_jet: { file: 'flame_jet.png', frameW: 32, frameH: 32 },
 };
 
 const ENEMY_STRIP_SPECS: Record<EnemySpriteKey, { frameW: number; frameH: number }> = {

@@ -206,3 +206,21 @@ describe('rumble + join hints (WP1.3)', () => {
     expect(hint?.label).toBe('MENU'); // Xbox name for button 9
   });
 });
+
+describe('joinHint spare-pad gate', () => {
+  it('one unclaimed pad with 1 active player returns null (it would claim P1, not join as P2)', () => {
+    const solo = fakePad({ index: 0, id: 'Wireless Controller', buttons: {} });
+    const im = managerWithPads([solo]);
+    expect(im.joinHint(1)).toBeNull();
+  });
+
+  it('two real pads with 1 active player returns the P2 hint', () => {
+    const p1 = fakePad({ index: 0, id: 'Wireless Controller', buttons: { 0: { pressed: true } } });
+    const p2 = fakePad({ index: 1, id: 'Wireless Controller', buttons: {} });
+    const im = managerWithPads([p1, p2]);
+    im.sample(BINDINGS, 1);
+    const hint = im.joinHint(1);
+    expect(hint?.slot).toBe(1);
+    expect(hint?.label).toBe('OPTIONS');
+  });
+});

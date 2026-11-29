@@ -24,6 +24,10 @@ interface DeathAnim {
 
 const ENEMY_POOL = 48;
 const PICKUP_POOL = 16;
+const VENT_POOL = 6;
+const JET_POOL = 18;
+const BEACON_POOL = 4;
+const POD_POOL = 4;
 const DEATH_POOL = 24;
 const PLAT_TILE_POOL = 48;
 const GHOSTS_PER_PLAYER = 5;
@@ -74,6 +78,11 @@ export class Renderer {
   private playerSprites = new Map<number, Sprite>();
   private enemyPool: Sprite[] = [];
   private pickupPool: Sprite[] = [];
+  private ventPool: Sprite[] = [];
+  private jetPool: Sprite[] = [];
+  private beaconPool: Sprite[] = [];
+  private podPool: Sprite[] = [];
+  private pods: { x: number; y: number; ticks: number; maxTicks: number; active: boolean }[] = [];
   private deathPool: DeathAnim[] = [];
   private ghostPools = new Map<number, Ghost[]>();
   private ghostTimer = new Map<number, number>();
@@ -128,6 +137,24 @@ export class Renderer {
       s.visible = false;
       this.spriteLayer.addChild(s);
       this.pickupPool.push(s);
+    }
+    // Pooled WP1.2 FX sprites: flame vents + jets, revive beacons, drop pods
+    for (let i = 0; i < VENT_POOL; i++) {
+      const s = new Sprite(); s.anchor.set(0.5, 1); s.visible = false;
+      this.spriteLayer.addChild(s); this.ventPool.push(s);
+    }
+    for (let i = 0; i < JET_POOL; i++) {
+      const s = new Sprite(); s.anchor.set(0, 1); s.visible = false;
+      this.spriteLayer.addChild(s); this.jetPool.push(s);
+    }
+    for (let i = 0; i < BEACON_POOL; i++) {
+      const s = new Sprite(); s.anchor.set(0.5, 0.5); s.visible = false;
+      this.spriteLayer.addChild(s); this.beaconPool.push(s);
+    }
+    for (let i = 0; i < POD_POOL; i++) {
+      const s = new Sprite(); s.anchor.set(0.5, 1); s.visible = false;
+      this.spriteLayer.addChild(s); this.podPool.push(s);
+      this.pods.push({ x: 0, y: 0, ticks: 0, maxTicks: 34, active: false });
     }
     // Pooled multi-frame enemy/boss death explosion sprites
     for (let i = 0; i < DEATH_POOL; i++) {
@@ -238,6 +265,9 @@ export class Renderer {
         this.spawnDeathStrip(ev.kind, ev.x, ev.y, stageId);
       } else if (ev.type === 'WEAPON_FIRE') {
         if (ev.weapon !== 'enemy') this.muzzles.push({ playerId: ev.playerId, ticks: 3 });
+      } else if (ev.type === 'DROP_POD') {
+        const pod = this.pods.find((pd) => !pd.active) ?? this.pods[0]!;
+        pod.x = ev.x + 16; pod.y = ev.y + 48; pod.ticks = 34; pod.maxTicks = 34; pod.active = true;
       } else if (ev.type === 'PARRY_DEFLECT') {
         this.rings.push({ x: ev.x, y: ev.y, r: 4, maxR: 26, color: 0x67e8f9, ticks: 10, maxTicks: 10 });
       }
@@ -276,6 +306,11 @@ export class Renderer {
       d.ticks++;
     }
     this.muzzles = this.muzzles.filter((m) => --m.ticks > 0);
+    for (const pd of this.pods) {
+      if (!pd.active) continue;
+      pd.ticks--;
+      if (pd.ticks <= 0) pd.active = false;
+    }
     this.rings = this.rings.filter((rg) => {
       rg.ticks--;
       rg.r = rg.maxR * (1 - rg.ticks / rg.maxTicks);
@@ -490,16 +525,44 @@ export class Renderer {
 
     // Hazards (timed laser grids) + pickups + telegraphs.
     this.entG.clear();
+    let ventIdx = 0;
+    let jetIdx = 0;
     for (const hz of state.hazards) {
       const r = hz.rect;
       if (hz.kind === 'flame_vent') {
         // Floor grate + timed flame column (Contra Energy Zone pattern).
-        this.entG.rect(r.x - 3, r.y + r.h - 7, r.w + 6, 7).fill(0x1c1917);
-        this.entG.rect(r.x + 2, r.y + r.h - 5, r.w - 4, 3).fill(0xf97316);
+        // WP1.2: pixel-art grate + tiled 2-frame jet sprites when loaded,
+        // with the original procedural drawing as the fallback.
+        const ventTex = this.tex('flame_vent');
+        const jetFrames = this.strip('flame_jet');
+        if (ventTex && ventIdx < this.ventPool.length) {
+          const vs = this.ventPool[ventIdx++]!;
+          vs.visible = true;
+          vs.texture = ventTex;
+          vs.position.set(Math.round(r.x + r.w / 2), Math.round(r.y + r.h));
+          vs.width = r.w + 4;
+          vs.height = 12;
+        } else {
+          this.entG.rect(r.x - 3, r.y + r.h - 7, r.w + 6, 7).fill(0x1c1917);
+          this.entG.rect(r.x + 2, r.y + r.h - 5, r.w - 4, 3).fill(0xf97316);
+        }
         if (hz.active) {
-          const fl = 3 + Math.sin(state.tick * 1.7 + hz.id) * 2;
-          this.entG.rect(r.x - fl / 2, r.y, r.w + fl, r.h).fill({ color: 0xff6a00, alpha: 0.75 });
-          this.entG.rect(r.x + 5, r.y + 14, Math.max(2, r.w - 10), r.h - 14).fill({ color: 0xffd23e, alpha: 0.9 });
+          if (jetFrames && jetFrames.length > 0) {
+            const bottom = r.y + r.h - 10;
+            let tile = 0;
+            for (let by = bottom; by > r.y && jetIdx < this.jetPool.length; by -= 32, tile++) {
+              const js = this.jetPool[jetIdx++]!;
+              js.visible = true;
+              js.texture = jetFrames[Math.abs(Math.floor(state.tick / 4) + tile) % jetFrames.length]!;
+              js.position.set(Math.round(r.x), Math.round(by));
+              js.width = r.w;
+              js.height = Math.min(32, by - r.y);
+            }
+          } else {
+            const fl = 3 + Math.sin(state.tick * 1.7 + hz.id) * 2;
+            this.entG.rect(r.x - fl / 2, r.y, r.w + fl, r.h).fill({ color: 0xff6a00, alpha: 0.75 });
+            this.entG.rect(r.x + 5, r.y + 14, Math.max(2, r.w - 10), r.h - 14).fill({ color: 0xffd23e, alpha: 0.9 });
+          }
         } else if (hz.telegraphing) {
           this.entG.rect(r.x + 6, r.y + r.h - 16, Math.max(2, r.w - 12), 9).fill({ color: 0xff8c42, alpha: 0.65 });
         }
@@ -522,6 +585,8 @@ export class Renderer {
           .stroke({ color: 0xfbbf24, width: 1.5, alpha: 0.75 });
       }
     }
+    for (; ventIdx < this.ventPool.length; ventIdx++) this.ventPool[ventIdx]!.visible = false;
+    for (; jetIdx < this.jetPool.length; jetIdx++) this.jetPool[jetIdx]!.visible = false;
     let pkIdx = 0;
     for (const pk of state.pickups) {
       if (!pk.active) continue;
@@ -609,6 +674,7 @@ export class Renderer {
     }
 
     // T3 — players (1-4P) with run & jump strips.
+    let beaconIdx = 0;
     for (const p of state.players) {
       const s = this.playerSprite(p.id);
       const x = p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha;
@@ -657,6 +723,16 @@ export class Renderer {
       if (downed) {
         const frac = p.locomotion.kind === 'downed' ? p.locomotion.ticksLeft / 600 : 0;
         this.entG.circle(x + 16, y + 18, 20).stroke({ color: frac > 0.35 ? 0xffffff : 0xff2222, width: 2 });
+        const beaconTex = this.tex('revive_beacon');
+        if (beaconTex && beaconIdx < this.beaconPool.length) {
+          const bs = this.beaconPool[beaconIdx++]!;
+          bs.visible = true;
+          bs.texture = beaconTex;
+          bs.position.set(Math.round(x + 16), Math.round(y - 16 + Math.sin(state.tick / 5 + p.id) * 2));
+          const pulse = 1 + 0.13 * Math.sin(state.tick / 4);
+          bs.scale.set(pulse, pulse);
+          bs.alpha = frac > 0.35 ? 1 : (Math.floor(state.tick / 4) % 2 === 0 ? 1 : 0.35);
+        }
         if (p.reviveProgressTicks > 0) {
           const rr = 24 + Math.sin(state.tick / 2) * 2.5;
           this.entG.circle(x + 16, y + 18, rr).stroke({ color: pColor, width: 3 });
@@ -664,6 +740,7 @@ export class Renderer {
       }
       void playerHurtbox;
     }
+    for (; beaconIdx < this.beaconPool.length; beaconIdx++) this.beaconPool[beaconIdx]!.visible = false;
 
     // T4 — stylized arcade projectiles (distinct silhouettes per weapon).
     this.projG.clear();
@@ -711,6 +788,26 @@ export class Renderer {
 
     // FX — muzzle flashes, shockwave explosion rings, and biome weather.
     this.fxG.clear();
+    // Drop pods (WP1.2): armored capsule descends onto the catch-up point.
+    const podTex = this.tex('drop_pod');
+    let podIdx = 0;
+    for (const pd of this.pods) {
+      if (!pd.active) continue;
+      const prog = 1 - pd.ticks / pd.maxTicks;
+      const eased = prog * prog;
+      const podY = Math.round(pd.y - (1 - eased) * 230);
+      if (podTex && podIdx < this.podPool.length) {
+        const ps = this.podPool[podIdx++]!;
+        ps.visible = true;
+        ps.texture = podTex;
+        ps.position.set(Math.round(pd.x), podY);
+        ps.alpha = pd.ticks < 6 ? pd.ticks / 6 : 1;
+      } else {
+        this.fxG.rect(pd.x - 10, podY - 40, 20, 40).fill(0x64748b);
+        this.fxG.rect(pd.x - 3, podY - 4, 6, 4).fill(0xff6a00);
+      }
+    }
+    for (; podIdx < this.podPool.length; podIdx++) this.podPool[podIdx]!.visible = false;
     for (const d of this.dusts) {
       const a = 0.34 * Math.max(0, d.ticks / d.maxTicks);
       this.fxG.circle(d.x, d.y, d.r).fill({ color: 0xcfc4a5, alpha: a });

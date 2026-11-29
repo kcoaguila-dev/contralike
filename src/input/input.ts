@@ -297,8 +297,10 @@ export class InputManager {
       if (pad) return { slot: activePlayers, label: padButtonLabel(9, detectPadFamily(pad.id)) };
     }
     const raw = navigator.getGamepads ? navigator.getGamepads() : [];
-    for (const p of raw) {
-      if (p && !this.padSlots.has(p.index) && InputManager.isRealGamepad(p)) {
+    const realPads = raw.filter((p): p is Gamepad => p !== null && InputManager.isRealGamepad(p));
+    if (realPads.length <= activePlayers) return null;
+    for (const p of realPads) {
+      if (!this.padSlots.has(p.index)) {
         return { slot: activePlayers, label: padButtonLabel(9, detectPadFamily(p.id)) };
       }
     }

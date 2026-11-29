@@ -36,6 +36,16 @@ input.padBindings = padBindings;
 
 const hudEl = document.getElementById('hud') as HTMLElement;
 const bannerEl = document.getElementById('banner') as HTMLElement;
+let wasBossOnCam = false;
+/** Arcade title-bar banner: sets the text and restarts the slide-in
+ *  animation; the bar fades itself out after holdMs (CSS keyframes). */
+function showBanner(text: string, holdMs = 1700): void {
+  bannerEl.textContent = text;
+  bannerEl.classList.remove('show');
+  void bannerEl.offsetWidth; // reflow: restart the animation
+  bannerEl.style.animationDuration = `${holdMs}ms`;
+  bannerEl.classList.add('show');
+}
 const titleEl = document.getElementById('title') as HTMLElement;
 const pauseEl = document.getElementById('pause') as HTMLElement;
 const endEl = document.getElementById('endcard') as HTMLElement;
@@ -316,7 +326,8 @@ function start(stageId: number, mode: DifficultyMode, rush: boolean): void {
   titleEl.classList.add('hidden');
   endEl.classList.add('hidden');
   pauseEl.classList.add('hidden');
-  bannerEl.textContent = rush ? `BOSS RUSH — ${stage.bossName}` : `STAGE ${stageId} — ${stage.name}`;
+  wasBossOnCam = false;
+  showBanner(rush ? `BOSS RUSH — ${stage.bossName}` : `STAGE ${stageId} — ${stage.name}`, 2300);
   paused = false;
   running = true;
   bgm.setDucked(false);
@@ -348,7 +359,7 @@ function addLatePlayers(desired: PlayerCount): void {
     const np = createPlayer(id, lead.pos.x, lead.pos.y);
     np.invulnTicks = msToTicks(1500);
     world.players.push(np);
-    bannerEl.textContent = `P${id + 1} JOINED`;
+    showBanner(`P${id + 1} JOINED`, 1300);
   }
   world.playerCount = desired;
   const ratio = nextScale / prevScale;
@@ -478,7 +489,7 @@ function frame(now: number): void {
   if (running && !paused && !world.gameOver && !world.stageComplete) {
     const dcSlot = input.consumeDisconnectedSlot();
     if (dcSlot !== null) {
-      bannerEl.textContent = `P${dcSlot + 1} CONTROLLER DISCONNECTED — PAUSED`;
+      showBanner(`P${dcSlot + 1} CONTROLLER DISCONNECTED — PAUSED`, 2600);
       setPaused(true);
     }
   }
@@ -510,16 +521,16 @@ function frame(now: number): void {
       if (ev.type === 'HIT_CONFIRMED' && ev.killed) { runKills++; renderer.burst(ev.x, ev.y, 0xff4d2e, 8); }
       if (ev.type === 'PARRY_DEFLECT') { runDeflects++; renderer.burst(ev.x, ev.y, 0x67e8f9, 6); }
       if (ev.type === 'PLAYER_HIT' && ev.hpLeft === 0) runDeaths++;
-      if (ev.type === 'CHECKPOINT') bannerEl.textContent = 'CHECKPOINT';
-      if (ev.type === 'BOSS_PHASE_CHANGE') bannerEl.textContent = `BOSS — PHASE ${ev.phase}`;
+      if (ev.type === 'CHECKPOINT') showBanner('CHECKPOINT', 1300);
+      if (ev.type === 'BOSS_PHASE_CHANGE') showBanner(`BOSS — PHASE ${ev.phase}`, 1800);
       if (ev.type === 'PLAYER_HIT') input.rumble(ev.playerId, 0.85, 0.45, 180);
       if (ev.type === 'PARRY_DEFLECT') input.rumble(ev.playerId, 0.25, 0.8, 90);
       if (ev.type === 'BOSS_PHASE_CHANGE') input.rumbleAll(0.6, 0.6, 320);
       if (ev.type === 'ENEMY_DOWN' && ev.kind === 'miniboss') input.rumbleAll(0.5, 0.3, 240);
       if (ev.type === 'STAGE_COMPLETE') input.rumbleAll(0.7, 0.5, 400);
-      if (ev.type === 'PLAYER_DOWNED') bannerEl.textContent = `P${ev.playerId + 1} DOWN — REVIVE!`;
-      if (ev.type === 'PLAYER_REVIVED') bannerEl.textContent = `P${ev.playerId + 1} REVIVED`;
-      if (ev.type === 'DROP_POD') bannerEl.textContent = `P${ev.playerId + 1} DROP-POD CATCH-UP`;
+      if (ev.type === 'PLAYER_DOWNED') showBanner(`P${ev.playerId + 1} DOWN — REVIVE!`, 2000);
+      if (ev.type === 'PLAYER_REVIVED') showBanner(`P${ev.playerId + 1} REVIVED`, 1300);
+      if (ev.type === 'DROP_POD') showBanner(`P${ev.playerId + 1} DROP-POD CATCH-UP`, 1500);
     }
     audio.handle(world.events);
     acc -= FIXED_MS;
@@ -528,7 +539,10 @@ function frame(now: number): void {
   if (steps === 5) acc = 0;
 
   if (!world.stageComplete && !world.gameOver) {
-    bgm.setTrack(renderer.isBossOnCamera(world) ? 'boss' : 'stage', world.stageId);
+    const bossCam = renderer.isBossOnCamera(world);
+    bgm.setTrack(bossCam ? 'boss' : 'stage', world.stageId);
+    if (bossCam && !wasBossOnCam) showBanner(getStage(world.stageId).bossName, 2300); // boss entry title card
+    wasBossOnCam = bossCam;
   }
 
   const alpha = Math.min(1, acc / FIXED_MS);

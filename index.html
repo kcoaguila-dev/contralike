@@ -101,7 +101,9 @@
   .badge-1cc { display: inline-block; background: #ffe066; color: #0e1013; font-family: var(--px-font); font-size: 10px; padding: 5px 12px; margin: 6px 0; box-shadow: 2px 2px 0 #05070a; }
   .hidden { display: none !important; }
   footer { width: 960px; max-width: 96vw; padding: 10px 4px 26px; color: #9ba5b4; font-size: 16px; line-height: 1.45; }
-  #banner { width: 960px; max-width: 96vw; min-height: 22px; text-align: center; color: #ffe066; font-family: var(--px-font); font-size: 10px; padding: 4px 0; }
+  #banner { width: 960px; max-width: 96vw; min-height: 34px; display: flex; align-items: center; justify-content: center; text-align: center; color: #ffe066; font-family: var(--px-font); font-size: 13px; letter-spacing: .06em; padding: 6px 0; opacity: 0; }
+  #banner.show { background: linear-gradient(180deg, #1b2436, #101623); border-top: 2px solid #67e8f9; border-bottom: 2px solid #67e8f9; box-shadow: 0 3px 0 #05070a, inset 0 0 0 2px #0b0f16; text-shadow: 2px 2px 0 #05070a; animation: bannerIn 1.7s ease-out forwards; }
+  @keyframes bannerIn { 0% { opacity: 0; transform: translateY(-10px) scale(.94); } 10% { opacity: 1; transform: translateY(0) scale(1); } 82% { opacity: 1; } 100% { opacity: 0; } }
 </style>
 </head>
 <body>
