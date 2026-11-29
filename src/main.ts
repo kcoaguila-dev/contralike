@@ -37,7 +37,8 @@ let bindings = loadBindings();
 let padBindings: PadBindings = loadPadBindings();
 input.padBindings = padBindings;
 
-const hudEl = document.getElementById('hud') as HTMLElement;
+const hudEl = document.getElementById('hudPanels') as HTMLElement;
+const stageSelectEl = document.getElementById('stageSelect') as HTMLElement;
 const bannerEl = document.getElementById('banner') as HTMLElement;
 let wasBossOnCam = false;
 let prevTurrets = 0;
@@ -72,6 +73,10 @@ declare global {
   interface Window { __GAME_DEBUG__?: { world: () => WorldState; stepTicks: (n: number) => void } }
 }
 
+const STAGE_ACCENTS: Record<number, string> = {
+  1: '#ff4d2e', 2: '#ff8a3c', 3: '#7dd3fc', 4: '#f59e0b', 5: '#a78bfa', 6: '#ffd23e',
+};
+
 function renderStageSelector(): void {
   const medals = loadMedals();
   stageGrid.innerHTML = '';
@@ -80,22 +85,36 @@ function renderStageSelector(): void {
     const btn = document.createElement('button');
     const locked = !isStageUnlocked(st.id, DEMO);
     btn.className = `stage-btn${st.id === selectedStageId ? ' selected' : ''}${locked ? ' locked' : ''}`;
+    btn.style.borderLeft = `10px solid ${STAGE_ACCENTS[st.id] ?? '#334155'}`;
     if (locked) {
       btn.disabled = true;
-      btn.innerHTML = `S${st.id}: ${st.name}<span class="s-meta"><span class="medal">LOCKED · FULL GAME</span></span>`;
+      btn.innerHTML = `S${st.id}: ${st.name}<span class="s-meta">VS ${st.bossName}</span><span class="s-meta"><span class="medal">LOCKED · FULL GAME</span></span>`;
       stageGrid.appendChild(btn);
       continue;
     }
     const medalText = rec?.noDeath ? '★ 1CC' : rec?.cleared ? '✓ CLEAR' : 'UNPLAYED';
     const timeText = rec?.cleared ? ` · ${formatTime(rec.bestTimeMs)}` : '';
-    btn.innerHTML = `S${st.id}: ${st.name}<span class="s-meta"><span class="medal">${medalText}</span>${timeText}</span>`;
+    btn.innerHTML = `S${st.id}: ${st.name}<span class="s-meta">VS ${st.bossName}</span><span class="s-meta"><span class="medal">${medalText}</span>${timeText}</span>`;
     btn.addEventListener('click', () => {
       selectedStageId = st.id;
       stageSubtitle.textContent = `Stage ${st.id} — ${st.subtitle}`;
       renderStageSelector();
+      if (!stageSelectEl.classList.contains('hidden')) hideStageSelect();
     });
     stageGrid.appendChild(btn);
   }
+}
+
+function showStageSelect(): void {
+  titleEl.classList.add('hidden');
+  endEl.classList.add('hidden');
+  renderStageSelector();
+  stageSelectEl.classList.remove('hidden');
+}
+
+function hideStageSelect(): void {
+  stageSelectEl.classList.add('hidden');
+  titleEl.classList.remove('hidden');
 }
 
 function syncAudioUi(): void {
@@ -229,8 +248,9 @@ syncRumbleBtn();
 const menuNav = { els: [] as HTMLElement[], idx: 0, prev: new Map<string, boolean>(), nextRepeatAt: 0, root: null as HTMLElement | null };
 
 function currentOverlay(): HTMLElement | null {
-  if (!titleEl.classList.contains('hidden')) return titleEl;
   if (!pauseEl.classList.contains('hidden')) return pauseEl;
+  if (!stageSelectEl.classList.contains('hidden')) return stageSelectEl;
+  if (!titleEl.classList.contains('hidden')) return titleEl;
   if (!endEl.classList.contains('hidden')) return endEl;
   return null;
 }
@@ -295,7 +315,8 @@ function pollMenuNav(now: number): void {
     }
   }
   if (edge(0) && focused && !(focused instanceof HTMLInputElement)) focused.click();
-  if (edge(1) && root === pauseEl && running) setPaused(false);
+  if (edge(1) && root === pauseEl) setPaused(false);
+  if (edge(1) && root === stageSelectEl) hideStageSelect();
   if (edge(9) && root === titleEl) document.getElementById('startBtn')?.click();
 }
 
@@ -336,6 +357,7 @@ function start(stageId: number, mode: DifficultyMode, rush: boolean): void {
     ? `BOSS RUSH ${stageId}/6 · ${stage.bossName}`
     : `STAGE ${stageId}: ${stage.name} · ${modeText}`;
   titleEl.classList.add('hidden');
+  stageSelectEl.classList.add('hidden');
   endEl.classList.add('hidden');
   pauseEl.classList.add('hidden');
   wasBossOnCam = false;
@@ -394,18 +416,40 @@ if (DEMO) {
   if (rushBtn) rushBtn.textContent = '2-BOSS DEMO RUSH';
 }
 document.getElementById('settingsBtn')?.addEventListener('click', () => setPaused(true));
+document.getElementById('stageSelectBtn')?.addEventListener('click', () => showStageSelect());
+document.getElementById('stagesBackBtn')?.addEventListener('click', () => hideStageSelect());
+
+// Fullscreen toggle (title menu + HUD strip). Hidden where unsupported.
+const fsBtn = document.getElementById('fsBtn') as HTMLButtonElement | null;
+const fsTopBtn = document.getElementById('fsTopBtn') as HTMLButtonElement | null;
+function toggleFullscreen(): void {
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  else void document.documentElement.requestFullscreen().catch(() => {});
+}
+if (typeof document.documentElement.requestFullscreen !== 'function') {
+  fsBtn?.classList.add('hidden');
+  fsTopBtn?.classList.add('hidden');
+}
+fsBtn?.addEventListener('click', toggleFullscreen);
+fsTopBtn?.addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', () => {
+  if (fsBtn) fsBtn.textContent = document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+  fitStage();
+});
 document.getElementById('pauseTopBtn')?.addEventListener('click', () => setPaused(!paused));
 document.getElementById('resumeBtn')?.addEventListener('click', () => setPaused(false));
 document.getElementById('restartCpBtn')?.addEventListener('click', () => { if (running) respawnAtCheckpoint(); });
 document.getElementById('restartStageBtn')?.addEventListener('click', () => start(world.stageId, world.mode, bossRush));
-document.getElementById('toTitleBtn')?.addEventListener('click', () => {
-  running = false; setPaused(false); endEl.classList.add('hidden'); titleEl.classList.remove('hidden');
-  renderStageSelector(); bgm.setTrack('title');
-});
-document.getElementById('endTitleBtn')?.addEventListener('click', () => {
-  running = false; endEl.classList.add('hidden'); titleEl.classList.remove('hidden');
-  renderStageSelector(); bgm.setTrack('title');
-});
+function backToStageSelect(): void {
+  running = false;
+  setPaused(false);
+  world = createWorld({ stageId: 1, mode: 'standard', playerCount: 1 }); // fresh attract backdrop
+  endShown = false;
+  showStageSelect();
+  bgm.setTrack('title');
+}
+document.getElementById('toTitleBtn')?.addEventListener('click', backToStageSelect);
+document.getElementById('endTitleBtn')?.addEventListener('click', backToStageSelect);
 document.getElementById('againBtn')?.addEventListener('click', () => start(world.stageId, world.mode, bossRush));
 nextStageBtn.addEventListener('click', () => start(Math.min(STAGES.length, world.stageId + 1), world.mode, bossRush));
 
@@ -426,6 +470,7 @@ document.getElementById('resetBindsBtn')?.addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !stageSelectEl.classList.contains('hidden')) { hideStageSelect(); return; }
   if (e.code === 'Escape' && running && !world.gameOver && !world.stageComplete) setPaused(!paused);
   if (e.code === 'KeyR' && (world.gameOver || world.stageComplete)) start(world.stageId, world.mode, bossRush);
 });
@@ -479,22 +524,22 @@ function updatePadDebug(): void {
   }).join('\n');
 }
 
-// Fit-to-screen: scale the whole app column to the viewport with a
-// small safety margin (TV overscan included), so the header, HUD and
-// canvas are never clipped on any display.
-function fitApp(): void {
-  const app = document.getElementById('app');
-  if (!app) return;
-  app.style.transform = 'scale(1)';
-  const w = app.offsetWidth || 960;
-  const h = app.offsetHeight || 720;
-  const s = Math.min(1, (window.innerWidth * 0.95) / w, (window.innerHeight * 0.95) / h);
-  app.style.transform = `scale(${s})`;
+// Cabinet fit: #stage is a fixed 960x540 screen scaled to the viewport
+// — UP on big displays (2x on a 1080p TV/PC), down on small ones, with
+// black letterbox from the viewport itself. TV browsers keep a 96%
+// title-safe margin against overscan; desktop fills edge to edge.
+function isTvBrowser(): boolean {
+  return /SmartTV|Android TV|AFT|BRAVIA|HbbTV|Tizen|Web0S/i.test(navigator.userAgent);
 }
-window.addEventListener('resize', fitApp);
-window.setInterval(fitApp, 1000);
-if (document.fonts?.ready) void document.fonts.ready.then(fitApp);
-fitApp();
+function fitStage(): void {
+  const stage = document.getElementById('stage');
+  if (!stage) return;
+  const margin = isTvBrowser() ? 0.96 : 1;
+  const s = Math.min(window.innerWidth / 960, window.innerHeight / 540) * margin;
+  stage.style.transform = `scale(${s})`;
+}
+window.addEventListener('resize', fitStage);
+fitStage();
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -516,10 +561,19 @@ function frame(now: number): void {
 
   if (!running) {
     const c = input.desiredPlayerCount;
-    coopStatus.textContent = `${c} PLAYER${c > 1 ? 'S' : ''} READY · PAD: D-PAD + ✕ · P2 ENTER or pad START · P3/P4 F3/F4`;
+    coopStatus.textContent = `${c} PLAYER${c > 1 ? 'S' : ''} READY`;
+    // Attract mode: slow ping-pong pan across the Stage 1 dockyard
+    // (parallax + rain keep moving because draw() reads world.tick).
+    document.body.classList.add('menu-mode');
+    const maxPan = Math.max(0, getStage(1).length - world.camera.w);
+    const phase = (now / 16.7) % 7200;
+    const tri = phase < 3600 ? phase / 3600 : 2 - phase / 3600;
+    world.camera.x = Math.round(tri * maxPan * 0.94);
+    world.tick++;
     renderer.draw(world, 1);
     return;
   }
+  document.body.classList.remove('menu-mode');
 
   if (paused) {
     acc = 0;

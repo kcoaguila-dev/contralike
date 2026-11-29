@@ -112,7 +112,7 @@ export class Renderer {
     );
     this.app.stage.addChild(this.world);
     this.app.stage.addChild(this.hudG);
-    this.bossLabel.position.set(480, 10);
+    this.bossLabel.position.set(480, 44);
     this.bossLabel.anchor.set(0.5, 0);
     this.app.stage.addChild(this.bossLabel);
     for (let i = 0; i < 128; i++) {
@@ -674,14 +674,14 @@ export class Renderer {
           this.bossLabel.visible = true;
           const w = 320;
           const frac = Math.max(0, e.hp / e.maxHp);
-          this.hudG.rect(318, 24, w + 4, 13).fill(0x0e1013);
-          this.hudG.rect(320, 26, w, 9).fill(0x1f2937);
-          this.hudG.rect(320, 26, w * frac, 9).fill(0xff4d2e);
+          this.hudG.rect(318, 58, w + 4, 13).fill(0x0e1013);
+          this.hudG.rect(320, 60, w, 9).fill(0x1f2937);
+          this.hudG.rect(320, 60, w * frac, 9).fill(0xff4d2e);
           for (let i = 1; i < 20; i++) {
-            this.hudG.rect(320 + (w / 20) * i, 26, 1, 9).fill(0x1f2937);
+            this.hudG.rect(320 + (w / 20) * i, 60, 1, 9).fill(0x1f2937);
           }
           for (let i = 0; i < 3; i++) {
-            this.hudG.rect(652 + i * 11, 26, 7, 9).fill(i < e.phase ? 0xff4d2e : 0x1f2937);
+            this.hudG.rect(652 + i * 11, 60, 7, 9).fill(i < e.phase ? 0xff4d2e : 0x1f2937);
           }
           this.bossLabel.text = `${e.kind === 'boss' ? stage.bossName : stage.minibossName + (e.form >= 2 ? ' REBORN' : '')} — PHASE ${e.phase}`;
         }

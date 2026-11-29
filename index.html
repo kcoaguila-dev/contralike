@@ -10,21 +10,27 @@
 <style>
   :root { color-scheme: dark; --px-font: 'Press Start 2P', ui-monospace, monospace; --mono-font: 'VT323', ui-monospace, monospace; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #0e1013; color: #f5f7fa; font-family: var(--mono-font); font-size: 18px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; overflow-x: hidden; }
-  #app { display: flex; flex-direction: column; align-items: center; transform-origin: top center; }
-  header { width: 960px; max-width: 96vw; display: flex; justify-content: space-between; align-items: center; padding: 14px 4px 8px; gap: 12px; }
-  h1 { font-family: var(--px-font); font-size: 18px; letter-spacing: .08em; margin: 0; text-shadow: 2px 2px 0 #05070a; }
-  h1 span { color: #ff4d2e; }
-  .hdr-right { display: flex; align-items: center; gap: 10px; font-family: var(--mono-font); font-size: 17px; color: #9ba5b4; }
-  .hdr-btn { background: #1b2434; color: #e2e8f0; border: 2px solid #475569; box-shadow: inset -2px -2px 0 #0b1018, inset 2px 2px 0 #334155, 2px 2px 0 #05070a; padding: 4px 10px; font-family: var(--px-font); font-size: 9px; cursor: pointer; }
+  html, body { height: 100%; }
+  body { margin: 0; background: #000; color: #f5f7fa; font-family: var(--mono-font); font-size: 18px; overflow: hidden; }
+  /* Neo-arcade cabinet shell: the viewport is pure black letterbox;
+     #stage is the one true 960x540 screen, scaled to fit (up or down). */
+  #viewport { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #stage { position: relative; width: 960px; height: 540px; flex: 0 0 auto; transform-origin: center center; background: #0e1013; }
+  canvas { width: 960px; height: 540px; display: block; image-rendering: pixelated; }
+  .hdr-btn { background: rgba(27,36,52,.9); color: #e2e8f0; border: 2px solid #475569; box-shadow: inset -2px -2px 0 #0b1018, inset 2px 2px 0 #334155, 2px 2px 0 #05070a; padding: 4px 8px; font-family: var(--px-font); font-size: 8.5px; cursor: pointer; }
   .hdr-btn:hover { border-color: #22d3ee; color: #fff; }
   .hdr-btn:active { transform: translate(1px, 1px); }
-  #hud { width: 960px; max-width: 96vw; display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; padding: 6px 4px 10px; font-family: var(--px-font); font-size: 9.5px; color: #d4dae3; }
-  #hud .panel { display: flex; align-items: center; gap: 8px; background: #141a24; border: 2px solid #22d3ee; box-shadow: 0 0 0 2px #05070a, inset 0 0 0 1px rgba(0,0,0,.65); padding: 6px 9px; }
+  /* In-frame arcade HUD: overlays the top edge of the screen itself. */
+  #hud { position: absolute; top: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; font-family: var(--px-font); font-size: 9.5px; color: #d4dae3; pointer-events: none; }
+  #hudPanels { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
+  #hudUtils { margin-left: auto; display: flex; gap: 6px; align-items: center; pointer-events: auto; }
+  #modeLabel { font-family: var(--mono-font); font-size: 15px; color: #9ba5b4; margin-right: 2px; text-shadow: 1px 1px 0 #05070a; }
+  body.menu-mode #hud, body.menu-mode #banner { visibility: hidden; }
+  #hud .panel { display: flex; align-items: center; gap: 8px; background: rgba(16,21,30,.86); border: 2px solid #22d3ee; box-shadow: 0 0 0 2px rgba(5,7,10,.8), inset 0 0 0 1px rgba(0,0,0,.65); padding: 5px 8px; }
   #hud .panel.p2 { border-color: #ff8a3c; }
   #hud .panel.p3 { border-color: #34d399; }
   #hud .panel.p4 { border-color: #f472b6; }
-  #hud .panel.score { border-color: #475569; margin-left: auto; color: #9ba5b4; }
+  #hud .panel.score { border-color: #475569; color: #9ba5b4; }
   #hud .panel.score b { color: #ffe066; }
   #hud .pname { letter-spacing: .06em; }
   #hud .panel.p1 .pname { color: #22d3ee; }
@@ -37,14 +43,20 @@
   #hud .diamond { color: #67e8f9; }
   #hud .diamond.off { color: #39434f; }
   #hud .slots { display: flex; gap: 4px; }
-  #hud .slot { border: 1px solid #39434f; color: #9ba5b4; font-size: 8px; padding: 3px 5px; background: #0e1013; }
+  #hud .slot { border: 1px solid #39434f; color: #9ba5b4; font-size: 8px; padding: 3px 5px; background: rgba(14,16,19,.9); }
   #hud .slot.active { border-color: #ffe066; color: #ffe066; box-shadow: inset 0 0 0 1px rgba(255,224,102,.35); }
   #hud .down { color: #ff5d73; font-size: 8.5px; }
-  #stage { position: relative; width: 960px; max-width: 96vw; }
-  canvas { width: 100%; height: auto; display: block; border: 2px solid #262c36; image-rendering: pixelated; }
-  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(8,10,14,.90); text-align: center; padding: 14px 18px; overflow-y: auto; }
+  #banner { position: absolute; top: 46px; left: 0; right: 0; z-index: 6; display: flex; align-items: center; justify-content: center; text-align: center; color: #ffe066; font-family: var(--px-font); font-size: 13px; letter-spacing: .06em; padding: 6px 0; opacity: 0; pointer-events: none; }
+  #banner.show { background: linear-gradient(180deg, rgba(27,36,54,.94), rgba(16,22,35,.94)); border-top: 2px solid #67e8f9; border-bottom: 2px solid #67e8f9; box-shadow: 0 3px 0 #05070a, inset 0 0 0 2px #0b0f16; text-shadow: 2px 2px 0 #05070a; animation: bannerIn 1.7s ease-out forwards; }
+  @keyframes bannerIn { 0% { opacity: 0; transform: translateY(-10px) scale(.94); } 10% { opacity: 1; transform: translateY(0) scale(1); } 82% { opacity: 1; } 100% { opacity: 0; } }
+  /* CRT flavour for the menu screens only (attract mode backdrop). */
+  #crtFx { position: absolute; inset: 0; z-index: 8; pointer-events: none; display: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.15) 0 1px, transparent 1px 3px); }
+  #crtFx::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 52%, rgba(0,0,0,.5) 100%); }
+  body.menu-mode #crtFx { display: block; }
+  .overlay { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(8,10,14,.90); text-align: center; padding: 14px 18px; overflow-y: auto; }
   .overlay h2 { font-family: var(--px-font); font-size: 22px; letter-spacing: .08em; margin: 0 0 8px; color: #f5f7fa; text-shadow: 3px 3px 0 #05070a; }
   .overlay p { color: #cbd5e1; max-width: 64ch; line-height: 1.35; margin: 4px 0; font-size: 18px; }
+  .overlay-hint { font-family: var(--px-font); font-size: 8.5px; color: #64748b; margin-top: 10px !important; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
   /* 16-bit pixel-bevel buttons */
   .overlay button {
@@ -59,6 +71,19 @@
     box-shadow: inset -2px -2px 0 #0f172a, inset 2px 2px 0 #475569, 3px 3px 0 #05070a;
   }
   .overlay button.alt:hover { border-color: #22d3ee; color: #fff; }
+  /* --- Title screen: attract backdrop + arcade emblem + vertical menu --- */
+  #title { background: linear-gradient(180deg, rgba(6,8,12,.60), rgba(6,8,12,.84)); justify-content: center; }
+  .logo-kicker { font-family: var(--px-font); font-size: 11px; letter-spacing: .55em; color: #67e8f9; text-shadow: 2px 2px 0 #05070a; margin-left: .55em; }
+  .logo-main { font-family: var(--px-font); font-size: 47px; letter-spacing: .04em; margin: 10px 0 4px; color: #ffd23e; background: linear-gradient(180deg, #fff7d6 0%, #ffd23e 32%, #ff8a3c 58%, #ff4d2e 80%, #991b1b 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(3px 3px 0 #05070a) drop-shadow(0 0 20px rgba(255,77,46,.35)); }
+  .arcade-menu { display: flex; flex-direction: column; gap: 8px; width: 348px; max-width: 86%; margin-top: 14px; }
+  .arcade-menu button { position: relative; width: 100%; text-align: left; padding-left: 38px; }
+  .arcade-menu button.pad-focus::before, .arcade-menu button:focus-visible::before, .arcade-menu button:hover::before {
+    content: '▶'; position: absolute; left: 13px; top: 50%; margin-top: -7px; font-size: 11px; color: #ffe066;
+    animation: chevPulse .5s steps(2) infinite;
+  }
+  @keyframes chevPulse { 0%, 100% { opacity: 1; transform: translateX(0); } 50% { opacity: .3; transform: translateX(3px); } }
+  #titlePrompt { position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; background: rgba(5,7,10,.75); border-top: 2px solid #26303f; font-family: var(--px-font); font-size: 8.5px; letter-spacing: .05em; color: #9ba5b4; }
+  #coopStatus { color: #67e8f9; }
   .stage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 720px; margin: 10px 0 6px; }
   .stage-btn {
     background: #141a24 !important; border: 2px solid #334155 !important;
@@ -102,41 +127,51 @@
   .stat-cell b { font-family: var(--px-font); font-size: 13px; color: #ffe066; }
   .badge-1cc { display: inline-block; background: #ffe066; color: #0e1013; font-family: var(--px-font); font-size: 10px; padding: 5px 12px; margin: 6px 0; box-shadow: 2px 2px 0 #05070a; }
   .hidden { display: none !important; }
-  footer { width: 960px; max-width: 96vw; padding: 10px 4px 26px; color: #9ba5b4; font-size: 16px; line-height: 1.45; }
-  #banner { width: 960px; max-width: 96vw; min-height: 34px; display: flex; align-items: center; justify-content: center; text-align: center; color: #ffe066; font-family: var(--px-font); font-size: 13px; letter-spacing: .06em; padding: 6px 0; opacity: 0; }
-  #banner.show { background: linear-gradient(180deg, #1b2436, #101623); border-top: 2px solid #67e8f9; border-bottom: 2px solid #67e8f9; box-shadow: 0 3px 0 #05070a, inset 0 0 0 2px #0b0f16; text-shadow: 2px 2px 0 #05070a; animation: bannerIn 1.7s ease-out forwards; }
-  @keyframes bannerIn { 0% { opacity: 0; transform: translateY(-10px) scale(.94); } 10% { opacity: 1; transform: translateY(0) scale(1); } 82% { opacity: 1; } 100% { opacity: 0; } }
 </style>
 </head>
 <body>
-<div id="app">
-<header>
-  <h1>CONTRA<span>LIKE</span></h1>
-  <div class="hdr-right">
-    <span id="modeLabel">STAGE 1 · STANDARD · 3 HP</span>
-    <button id="pauseTopBtn" class="hdr-btn">MENU / ESC</button>
-    <button id="muteTopBtn" class="hdr-btn">SOUND ON</button>
-  </div>
-</header>
-<div id="hud"></div>
-<div id="banner"></div>
+<div id="viewport">
 <div id="stage">
   <div id="game"></div>
+  <div id="hud">
+    <div id="hudPanels"></div>
+    <div id="hudUtils">
+      <span id="modeLabel">STAGE 1 · STANDARD · 3 HP</span>
+      <button id="pauseTopBtn" class="hdr-btn">PAUSE</button>
+      <button id="muteTopBtn" class="hdr-btn">SOUND ON</button>
+      <button id="fsTopBtn" class="hdr-btn">FS</button>
+    </div>
+  </div>
+  <div id="banner"></div>
+  <div id="crtFx"></div>
 
   <div id="title" class="overlay">
-    <h2>STEEL RUN</h2>
-    <p id="stageSubtitle">6 handcrafted arcade stages · 1–4P local co-op · 16-bit WebAudio BGM</p>
+    <div class="logo-kicker">CONTRALIKE</div>
+    <h2 class="logo-main">STEEL RUN</h2>
+    <p id="stageSubtitle">6 handcrafted arcade stages · 1–4P local co-op · parry the cyan cores</p>
     <div id="demoBadge" class="demo-badge hidden">DEMO · STAGES 1–2</div>
-    <div id="stageGrid" class="stage-grid"></div>
-    <p id="coopStatus" style="color:#67e8f9">
-      P1 READY · PAD: D-PAD TO MOVE, ✕ TO SELECT · P2 press ENTER or pad START · P3/P4 F3/F4
-    </p>
-    <div class="btn-row">
-      <button id="startBtn">START — STANDARD</button>
+    <div class="arcade-menu">
+      <button id="startBtn">PLAY — STANDARD</button>
       <button id="classicBtn" class="alt">CLASSIC 1-HIT</button>
+      <button id="stageSelectBtn" class="alt">STAGE SELECT</button>
       <button id="bossRushBtn" class="alt">6-BOSS RUSH</button>
       <button id="settingsBtn" class="alt">AUDIO &amp; CONTROLS</button>
+      <button id="fsBtn" class="alt">FULLSCREEN</button>
     </div>
+    <div id="titlePrompt">
+      <span id="coopStatus">1 PLAYER READY</span>
+      <span>·</span>
+      <span>D-PAD + ✕ SELECT · OPTIONS START · PADS JOIN ON ANY PRESS</span>
+    </div>
+  </div>
+
+  <div id="stageSelect" class="overlay hidden">
+    <h2>STAGE SELECT</h2>
+    <div id="stageGrid" class="stage-grid"></div>
+    <div class="btn-row">
+      <button id="stagesBackBtn" class="alt">◀ BACK</button>
+    </div>
+    <p class="overlay-hint">PICK A STAGE, THEN PLAY FROM THE TITLE · ○ / ESC — BACK</p>
   </div>
 
   <div id="pause" class="overlay hidden">
@@ -242,9 +277,6 @@
     </div>
   </div>
 </div>
-<footer>
-  Fixed 60 Hz deterministic sim · 1–4P local co-op with mid-battle revives &amp; drop-pod catch-up · 6 handcrafted biomes · Esc / Options for Pause, Audio &amp; Controls.
-</footer>
 </div>
 <script type="module" src="/src/main.ts"></script>
 </body>
