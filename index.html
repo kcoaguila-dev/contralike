@@ -79,7 +79,9 @@
   .slider-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 5px 0; font-size: 18px; }
   .slider-row input[type=range] { width: 145px; accent-color: #22d3ee; cursor: pointer; }
   .bind-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-  .pad-focus { outline: 3px solid #ffe066 !important; outline-offset: 2px; }
+  .pad-focus { outline: 3px solid #ffe066 !important; outline-offset: 2px; filter: brightness(1.4); }
+  .join-hint { color: #ffe066; animation: hintPulse 1.2s ease-in-out infinite; }
+  @keyframes hintPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
   .dg-btn { fill: #141a24; stroke: #475569; stroke-width: 2; }
   .dg-btn.on { fill: #0e7490; stroke: #ffe066; }
   .dg-sym { fill: #e2e8f0; font-size: 13px; text-anchor: middle; dominant-baseline: central; }
@@ -167,6 +169,7 @@
             <button id="presetClassicBtn" class="alt tab-btn">CLASSIC ARCADE</button>
             <button id="presetModernBtn" class="alt tab-btn">MODERN TRIGGER</button>
             <button id="resetPadBindsBtn" class="alt tab-btn">RESET</button>
+            <button id="rumbleBtn" class="alt tab-btn">RUMBLE: ON</button>
           </div>
           <div id="padBindGrid" class="bind-grid"></div>
           <div class="slider-row" style="margin-top:8px">

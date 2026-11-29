@@ -197,6 +197,10 @@ function renderPadBindGrid(): void {
 document.getElementById('presetClassicBtn')?.addEventListener('click', () => applyPadBindings(PAD_PRESETS.classic));
 document.getElementById('presetModernBtn')?.addEventListener('click', () => applyPadBindings(PAD_PRESETS.modern));
 document.getElementById('resetPadBindsBtn')?.addEventListener('click', () => applyPadBindings(DEFAULT_PAD_BINDINGS));
+const rumbleBtn = document.getElementById('rumbleBtn');
+function syncRumbleBtn(): void { if (rumbleBtn) rumbleBtn.textContent = `RUMBLE: ${input.rumbleOn ? 'ON' : 'OFF'}`; }
+rumbleBtn?.addEventListener('click', () => { input.setRumbleEnabled(!input.rumbleOn); syncRumbleBtn(); if (input.rumbleOn) input.rumbleAll(0.4, 0.4, 120); });
+syncRumbleBtn();
 
 // ---- Gamepad menu navigation (TV: no mouse, so the pad must be able
 // to drive the title / pause / end menus). D-pad or stick moves a
@@ -407,7 +411,9 @@ function hud(): void {
     return `<div class="panel p${p.id + 1}"><span class="pname">P${p.id + 1}</span><span class="hearts">${hearts}</span><span class="slots">${slots}</span>${state}</div>`;
   });
   const status = world.stageComplete ? 'CLEAR!' : world.gameOver ? 'GAME OVER' : `S${world.stageId} · ${formatTime(world.timeMs)}`;
-  hudEl.innerHTML = `${parts.join('')}<div class="panel score"><span>SCORE <b>${world.score}</b></span><span>${status}</span></div>`;
+  const hint = (!world.stageComplete && !world.gameOver) ? input.joinHint(world.playerCount) : null;
+  const hintHtml = hint ? `<div class="panel join-hint">P${hint.slot + 1} PRESS ${hint.label} TO JOIN</div>` : '';
+  hudEl.innerHTML = `${parts.join('')}<div class="panel score"><span>SCORE <b>${world.score}</b></span><span>${status}</span></div>${hintHtml}`;
 }
 
 let last = performance.now();
@@ -506,6 +512,11 @@ function frame(now: number): void {
       if (ev.type === 'PLAYER_HIT' && ev.hpLeft === 0) runDeaths++;
       if (ev.type === 'CHECKPOINT') bannerEl.textContent = 'CHECKPOINT';
       if (ev.type === 'BOSS_PHASE_CHANGE') bannerEl.textContent = `BOSS — PHASE ${ev.phase}`;
+      if (ev.type === 'PLAYER_HIT') input.rumble(ev.playerId, 0.85, 0.45, 180);
+      if (ev.type === 'PARRY_DEFLECT') input.rumble(ev.playerId, 0.25, 0.8, 90);
+      if (ev.type === 'BOSS_PHASE_CHANGE') input.rumbleAll(0.6, 0.6, 320);
+      if (ev.type === 'ENEMY_DOWN' && ev.kind === 'miniboss') input.rumbleAll(0.5, 0.3, 240);
+      if (ev.type === 'STAGE_COMPLETE') input.rumbleAll(0.7, 0.5, 400);
       if (ev.type === 'PLAYER_DOWNED') bannerEl.textContent = `P${ev.playerId + 1} DOWN — REVIVE!`;
       if (ev.type === 'PLAYER_REVIVED') bannerEl.textContent = `P${ev.playerId + 1} REVIVED`;
       if (ev.type === 'DROP_POD') bannerEl.textContent = `P${ev.playerId + 1} DROP-POD CATCH-UP`;

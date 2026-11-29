@@ -175,12 +175,25 @@ export function padButton(pad: Gamepad, index: number): boolean {
   return !!b && (b.pressed || b.value > 0.4);
 }
 
+const RUMBLE_KEY = 'contralike-rumble-v1';
+
+export function loadRumbleEnabled(): boolean {
+  try { return localStorage.getItem(RUMBLE_KEY) !== 'off'; } catch { return true; }
+}
+
+export function saveRumbleEnabled(on: boolean): void {
+  try { localStorage.setItem(RUMBLE_KEY, on ? 'on' : 'off'); } catch { /* storage unavailable */ }
+}
+
+interface HapticPad { vibrationActuator?: { playEffect?: (type: string, params: Record<string, number>) => Promise<void> } }
+
 export class InputManager {
   private keys = new Set<string>();
   private prev = new Map<string, boolean>();
   private captureCb: ((code: string) => void) | null = null;
   joinedMask = 1; // bitmask of joined players (P1 always bit 0)
   deadzone: number = loadPadDeadzone();
+  rumbleOn: boolean = loadRumbleEnabled();
   private disconnectedSlot: number | null = null;
 
   constructor() {
@@ -249,6 +262,47 @@ export class InputManager {
       if (s !== undefined) bySlot[s] = pad;
     }
     return bySlot;
+  }
+
+  setRumbleEnabled(on: boolean): void {
+    this.rumbleOn = on;
+    saveRumbleEnabled(on);
+  }
+
+  /** Fire-and-forget dual-rumble pulse on the pad claimed by `slot`.
+   *  No-ops when rumble is off, the slot has no pad, or the pad/stack
+   *  has no vibration actuator (most TV browsers) — never throws. */
+  rumble(slot: number, strong: number, weak: number, durationMs: number): void {
+    if (!this.rumbleOn) return;
+    const pad = this.connectedPads()[slot] as unknown as HapticPad | undefined;
+    const act = pad?.vibrationActuator;
+    if (!act?.playEffect) return;
+    try {
+      void act.playEffect('dual-rumble', { duration: durationMs, strongMagnitude: strong, weakMagnitude: weak }).catch(() => undefined);
+    } catch { /* actuator rejected synchronously — ignore */ }
+  }
+
+  rumbleAll(strong: number, weak: number, durationMs: number): void {
+    for (let s = 0; s < 4; s++) this.rumble(s, strong, weak, durationMs);
+  }
+
+  /** If another real pad is connected beyond the active players, return
+   *  the join prompt for the next slot using THAT pad's own button
+   *  glyphs (OPTIONS on PlayStation, MENU on Xbox, + on Switch). */
+  joinHint(activePlayers: number): { slot: number; label: string } | null {
+    if (activePlayers >= 4) return null;
+    const bySlot = this.connectedPads();
+    for (let idx = activePlayers; idx < 4; idx++) {
+      const pad = bySlot[idx];
+      if (pad) return { slot: activePlayers, label: padButtonLabel(9, detectPadFamily(pad.id)) };
+    }
+    const raw = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of raw) {
+      if (p && !this.padSlots.has(p.index) && InputManager.isRealGamepad(p)) {
+        return { slot: activePlayers, label: padButtonLabel(9, detectPadFamily(p.id)) };
+      }
+    }
+    return null;
   }
 
   /** Returns the 0-based player slot whose pad disconnected since the last check, or null. */

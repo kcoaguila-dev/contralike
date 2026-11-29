@@ -170,3 +170,39 @@ describe('remappable pad bindings, conflict auto-swap, presets & deadzone', () =
     expect(im.consumeDisconnectedSlot()).toBeNull();
   });
 });
+
+describe('rumble + join hints (WP1.3)', () => {
+  it('rumble pulses the claimed pad only when enabled', () => {
+    const calls: unknown[] = [];
+    const pad = fakePad({ index: 0, buttons: { 0: { pressed: true } } });
+    (pad as unknown as { vibrationActuator: unknown }).vibrationActuator = {
+      playEffect: (_t: string, p: Record<string, number>) => { calls.push(p); return Promise.resolve(); },
+    };
+    const im = managerWithPads([pad]);
+    im.sample(BINDINGS, 1); // activity claims slot 0
+    im.rumble(0, 0.8, 0.4, 180);
+    expect(calls).toHaveLength(1);
+    im.setRumbleEnabled(false);
+    im.rumble(0, 0.8, 0.4, 180);
+    expect(calls).toHaveLength(1);
+    im.setRumbleEnabled(true);
+  });
+
+  it('rumble no-ops safely when the pad has no actuator', () => {
+    const pad = fakePad({ index: 0, buttons: { 0: { pressed: true } } });
+    const im = managerWithPads([pad]);
+    im.sample(BINDINGS, 1);
+    expect(() => im.rumble(0, 1, 1, 100)).not.toThrow();
+    expect(() => im.rumbleAll(1, 1, 100)).not.toThrow();
+  });
+
+  it('join hint names the next slot with the waiting pad\u2019s own glyphs', () => {
+    const p1 = fakePad({ index: 0, id: 'Wireless Controller', buttons: { 0: { pressed: true } } });
+    const p2 = fakePad({ index: 1, id: 'Xbox Wireless Controller (Vendor: 045e)', buttons: {} });
+    const im = managerWithPads([p1, p2]);
+    im.sample(BINDINGS, 1);
+    const hint = im.joinHint(1);
+    expect(hint?.slot).toBe(1);
+    expect(hint?.label).toBe('MENU'); // Xbox name for button 9
+  });
+});
